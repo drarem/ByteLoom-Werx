@@ -1,6 +1,3 @@
-' Test 1 of 3: FastBasic run using Atari FastBasic interpreter
-' If compiling instead, record it as compiled FastBasic.
-
 DIM BUF(127) BYTE
 DIM I,J,A,SUM,T0,T1,E1,E2,E3,TOTAL
 
