@@ -54,11 +54,7 @@ Development and regression examples include:
 
 | Example | Demonstrates |
 | --- | --- |
-| **Loom Invaders** | GR.0 gameplay, FontBlitter objects, and formation rendering |
-| **Eight-Font Fireworks** | Animated font banks, particle bursts, and POKEY sound effects |
-| **Matrix Rain** | Custom-font GRAPHICS 0 effects with smooth character-phase scrolling |
-| **FontAnim64 + Vectors** | Shared GR.0 animation/vector rendering and compatibility testing |
-| **Bitmap FontAnim64** | Experimental 64×64 animation in GRAPHICS 7+16 and 8+16 |
+| **Harbor Lights** | GR.0 sprites, particles, PMG, DLI, and music/fx |
 
 Example availability and project compatibility can vary by development version.
 
