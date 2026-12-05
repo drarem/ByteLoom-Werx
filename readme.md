@@ -54,6 +54,7 @@ Development and regression examples include:
 
 | Example | Demonstrates |
 | --- | --- |
+| **Halloween Scare-off** | GR.0 loombasic, text in/out |
 | **Harbor Lights** | GR.0 sprites, particles, PMG, DLI, and music/fx |
 
 Example availability and project compatibility can vary by development version.
