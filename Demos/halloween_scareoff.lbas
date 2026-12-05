@@ -1,0 +1,212 @@
+' HALLOWEEN SCARE-OFF — Atari 8-bit LoomBASIC
+' Adapted from Alvin Banderas's Tandy 200 BASIC game
+' Original: (C) October 31, 2026 — Alvin Banderas
+' LoomBASIC port: GRAPHICS 0, 40 columns x 24 rows
+' No Mill artwork or FontBlitter assets required.
+'
+' Atari arrays use zero-based indexes: player GHOST=0.
+DATA MONSTER_NAMES() STRING = "GHOST","GHOUL","WITCH","SPIRIT"
+DATA LOCATION_NAMES() STRING = "HAUNTED HOUSE","GRAVEYARD","DARK FOREST","OLD CHURCH"
+DIM SCORES(3) WORD
+DIM HUMANS(3) BYTE
+
+BYTE ROW=0,ROUND_NO=0,KEYCODE=0
+BYTE I=0,E=0,F=0,G=0
+BYTE TARGET=0,BEST=0,WINNER=0
+WORD CHANCE=0,POINTS=0,HIGH_SCORE=0
+
+GRAPHICS 0
+POKE 752,1
+
+' K: returns ATASCII key values, unlike WaitKey() scan codes.
+OPEN #2,4,0,"K:"
+
+@ClearScreen
+ROW=3
+@AtRow
+PRINT "HALLOWEEN SCARE-OFF"
+ROW=6
+@AtRow
+PRINT "HAPPY HALLOWEEN EVERYONE!"
+ROW=9
+@AtRow
+PRINT "SCARE HUMANS AT FOUR LOCATIONS."
+ROW=11
+@AtRow
+PRINT "10 ROUNDS. MOST POINTS WINS."
+ROW=15
+@AtRow
+PRINT "PRESS ANY KEY TO BEGIN"
+GET #2,KEYCODE
+
+FOR ROUND_NO=1 TO 10
+  @PlaceHumans
+  @ClearScreen
+  @ShowHeader
+  @ShowLocations
+  @PlayerTurn
+  @AITurns
+  ROW=22
+  @AtRow
+  PRINT "PRESS ANY KEY TO CONTINUE"
+  GET #2,KEYCODE
+NEXT ROUND_NO
+
+@FinalScreen
+GET #2,KEYCODE
+CLOSE #2
+END
+
+' Position Atari's E: cursor at column 0 of ROW.
+' ROWCRS=$54 (84), COLCRS=$55-$56 (85-86).
+PROC AtRow
+  POKE 84,ROW
+  POKE 85,0
+  POKE 86,0
+ENDPROC
+
+PROC ClearScreen
+  GRAPHICS 0
+  POKE 752,1
+  ROW=0
+  @AtRow
+ENDPROC
+
+PROC ShowHeader
+  ROW=0
+  @AtRow
+  PRINT "HALLOWEEN SCARE-OFF  ROUND ";ROUND_NO;"/10"
+  ROW=1
+  @AtRow
+  PRINT "--------------------------------------"
+  ROW=2
+  @AtRow
+  PRINT "YOU ARE THE ";MONSTER_NAMES(0);"  SCORE ";SCORES(0)
+  ROW=3
+  @AtRow
+  PRINT "RIVALS:"
+  FOR E=1 TO 3
+    ROW=3+E
+    @AtRow
+    PRINT MONSTER_NAMES(E);": ";SCORES(E)
+  NEXT E
+ENDPROC
+
+PROC PlaceHumans
+  FOR E=0 TO 3
+    HUMANS(E)=0
+  NEXT E
+  FOR E=1 TO 3
+    F=RANDOM() & 3
+    HUMANS(F)=HUMANS(F)+1
+  NEXT E
+ENDPROC
+
+PROC ShowLocations
+  ROW=8
+  @AtRow
+  PRINT "LOCATIONS (H = HUMANS):"
+  FOR I=0 TO 3
+    ROW=9+I
+    @AtRow
+    PRINT I+1;". ";LOCATION_NAMES(I);" H:";HUMANS(I)
+  NEXT I
+ENDPROC
+
+PROC PlayerTurn
+  ROW=14
+  @AtRow
+  PRINT "YOUR TURN - CHOOSE 1 TO 4:"
+  DO
+    GET #2,KEYCODE
+    IF KEYCODE>=49 AND KEYCODE<=52 THEN EXIT
+  LOOP
+  G=KEYCODE-49
+
+  ROW=15
+  @AtRow
+  IF HUMANS(G)=0
+    PRINT "NO HUMANS THERE! TURN WASTED."
+  ELSE
+    ' Original player chance: 40..69 percent.
+    CHANCE=40+(RANDOM() MOD 30)
+    IF (RANDOM() MOD 100)<CHANCE
+      POINTS=10*HUMANS(G)
+      SCORES(0)=SCORES(0)+POINTS
+      PRINT "SUCCESS! SCARED ";HUMANS(G);" FOR ";POINTS;" PTS"
+      HUMANS(G)=0
+      @ShowLocations
+    ELSE
+      PRINT "FAILED! HUMANS NOT SCARED."
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC AITurns
+  ROW=17
+  @AtRow
+  PRINT "RIVAL TURNS:"
+  FOR E=1 TO 3
+    ' Choose the location holding the most humans.
+    BEST=0
+    TARGET=255
+    FOR F=0 TO 3
+      IF HUMANS(F)>BEST
+        BEST=HUMANS(F)
+        TARGET=F
+      ENDIF
+    NEXT F
+
+    ROW=17+E
+    @AtRow
+    IF TARGET=255
+      PRINT MONSTER_NAMES(E);" FINDS NO HUMANS."
+    ELSE
+      ' Tandy AI odds: 30..59, 35..64, 40..69 percent.
+      CHANCE=25+E*5+(RANDOM() MOD 30)
+      IF (RANDOM() MOD 100)<CHANCE
+        POINTS=8*HUMANS(TARGET)
+        SCORES(E)=SCORES(E)+POINTS
+        PRINT MONSTER_NAMES(E);" SCARED ";HUMANS(TARGET);" FOR ";POINTS
+        HUMANS(TARGET)=0
+      ELSE
+        PRINT MONSTER_NAMES(E);" FAILED AT LOC ";TARGET+1
+      ENDIF
+    ENDIF
+  NEXT E
+  @ShowLocations
+ENDPROC
+
+PROC FinalScreen
+  @ClearScreen
+  ROW=3
+  @AtRow
+  PRINT "GAME OVER"
+  ROW=5
+  @AtRow
+  PRINT "FINAL SCORES"
+  FOR E=0 TO 3
+    ROW=7+E
+    @AtRow
+    PRINT MONSTER_NAMES(E);": ";SCORES(E)
+  NEXT E
+
+  HIGH_SCORE=0
+  WINNER=0
+  FOR E=0 TO 3
+    IF SCORES(E)>HIGH_SCORE
+      HIGH_SCORE=SCORES(E)
+      WINNER=E
+    ENDIF
+  NEXT E
+
+  ROW=13
+  @AtRow
+  PRINT "THE WINNER IS: ";MONSTER_NAMES(WINNER)
+  ROW=14
+  @AtRow
+  PRINT "WITH ";HIGH_SCORE;" POINTS!"
+  ROW=20
+  @AtRow
+  PRINT "PRESS ANY KEY TO END"
+ENDPROC
