@@ -1,0 +1,114 @@
+BYTELOOM WERX / LOOMBASIC v6.02.20
+QUICK START - WINDOWS
+========================================
+
+ByteLoom Werx is a Windows development environment for Atari 8-bit computers.
+Write programs in LoomBASIC, compile them into native 6502 assembly using
+MADS, and run the resulting .XEX files in an Atari emulator or on compatible
+Atari hardware.
+
+The distribution contains the ByteLoom Werx Windows executable (.exe).
+No separate programming-language runtime is needed to launch the IDE.
+
+1. DOWNLOAD THE TOOLS
+---------------------
+MADS (Mad-Assembler) - REQUIRED for building Atari programs
+  Project/downloads: https://github.com/tebe6502/Mad-Assembler
+  Documentation:     https://tebe6502.github.io/mad-assembler-mkdocs/
+
+Altirra - RECOMMENDED emulator, particularly for Windows development
+  Official site:     https://www.virtualdub.org/altirra.html
+
+Atari800 - ALTERNATIVE emulator and compatibility target
+  Official site:     https://atari800.github.io/
+  Downloads:         https://atari800.github.io/download.html
+
+Altirra is recommended for development and debugging. ByteLoom Werx has
+also been tested with Atari800 as a practical baseline for compatibility
+(the "lowest common denominator"). You can choose to target/test against
+Atari800 when that suits your project. Testing in both emulators before
+sharing a finished game is encouraged.
+
+Download the Windows versions and extract them to locations you can find.
+Example folders:
+  C:\AtariDev\ByteLoomWerx\
+  C:\AtariDev\MADS\
+  C:\AtariDev\Altirra\
+  C:\AtariDev\Atari800\
+
+2. SET UP THE TOOLCHAIN
+-----------------------
+Extract ByteLoom Werx and launch its .exe.
+
+Locate the actual program files in the extracted tool folders:
+  MADS:     mads.exe
+  Altirra:  Altirra64.exe or Altirra.exe
+  Atari800: atari800.exe (filename may vary by package)
+
+In ByteLoom Werx, configure the assembler path to mads.exe and the emulator
+path to your chosen emulator executable, using the IDE's toolchain/build
+settings (using the Setup option).
+
+Examples (adjust to your installed folder structure):
+  Assembler: C:\AtariDev\MADS\mads.exe
+  Emulator:  C:\AtariDev\Altirra\Altirra64.exe
+
+If you prefer Atari800, select its executable as the emulator where the IDE
+supports a configurable emulator path, or open the compiled .XEX manually
+in Atari800. Emulator selection and hardware targeting are separate: set
+up your intended Atari model/memory configuration in the emulator.
+
+3. CREATE AND RUN YOUR FIRST PROGRAM
+------------------------------------
+Open ByteLoom Werx, create a LoomBASIC program (or open an included example),
+and save your work. LoomBASIC source uses .lbas; complete projects may use
+.mill files.
+
+Example source:
+
+  PRINT "HELLO FROM LOOMBASIC!"
+  DO
+  LOOP
+
+Choose Build/Release in the IDE. ByteLoom Werx generates the assembly and
+assets, calls MADS, and creates an Atari .XEX file. Use the IDE's Run command
+if your emulator is configured, or open the resulting .XEX directly in
+Altirra or Atari800.
+
+4. TROUBLESHOOTING
+------------------
+Assembler not found:
+  The path must point to mads.exe itself, not only the MADS folder.
+
+Emulator not found:
+  Confirm that the path points to the emulator executable; if the IDE
+  cannot launch your Atari800 package, load the .XEX manually in Atari800.
+
+MADS reports an error:
+  Read the build log above the error or nonzero exit code. Check source
+  syntax and required project assets.
+
+Blank screen, unexpected behavior, or emulator crash:
+  Start with a simple example. Check the selected Atari model, RAM size,
+  and other emulator settings. Compare behavior between Altirra and Atari800.
+
+Project assets missing:
+  Keep associated project files together. Open the original .mill project
+  where available, rather than editing only generated assembly files.
+
+5. DISTRIBUTION NOTES
+---------------------
+- Recommended development emulator: Altirra.
+- Atari800 has also been tested and serves as a useful compatibility baseline;
+  targeting/testing with Atari800 is an option for your projects.
+- Use compatible Atari 8-bit model and memory settings for your program;
+  an Atari 800XL/130XE-style setup is a convenient starting point.
+- Generated .asm, asset .asm, .lst, .lab, and .xex files are build outputs.
+  Preserve your editable .lbas and .mill source/project files.
+- MADS, Altirra, and Atari800 are independent third-party programs. Review
+  their respective licenses and documentation.
+- Explore the included examples and built-in help for FontBlitter, maps,
+  sprites, graphics, LoomMusic, and other LoomBASIC APIs.
+
+ByteLoom Werx / LoomBASIC
+Programmer and Graphics by Ronald McDaniel
