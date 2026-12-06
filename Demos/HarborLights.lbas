@@ -14,7 +14,7 @@
 ' Limit simultaneous active groups to 3 to protect frame pacing.
 
 CONST GROUPS=4
-CONST SPARKS_PER_GROUP=12
+CONST SPARKS_PER_GROUP=8
 CONST SLOT_COUNT=32
 CONST HIDDEN=255
 CONST ROCKET_Y=112
