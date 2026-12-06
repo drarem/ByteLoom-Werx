@@ -1,6 +1,7 @@
 ' HARBOR LIGHTS - REED v6.02.20
 ' Programmer and Graphics by Ronald McDaniel
 ' Modernized LoomBASIC demonstration: 4 firework groups x 8 sparks.
+' Smooth pacing variant: at most one firework physics pass per loop.
 ' Original stable release: Harbor Lights v6.01.77 (4 x 8).
 '
 ' PROJECT ASSETS (preserve these existing artwork and music IDs):
@@ -13,7 +14,7 @@
 ' Limit simultaneous active groups to 3 to protect frame pacing.
 
 CONST GROUPS=4
-CONST SPARKS_PER_GROUP=8
+CONST SPARKS_PER_GROUP=12
 CONST SLOT_COUNT=32
 CONST HIDDEN=255
 CONST ROCKET_Y=112
@@ -108,14 +109,10 @@ DO
   @UpdateHarborClock
   PMGTick
 
-  ' Bound catch-up to two physics ticks per frame: no long catch-up
-  ' spiral if FontBlitter has an unexpectedly expensive update.
+  ' Never run two firework simulations in one display loop.
+  ' Catch-up bursts cause uneven FontBlitter frame pacing.
   IF PHYS_TICK>=PHYSICS_INTERVAL
-    PHYS_TICK=PHYS_TICK-PHYSICS_INTERVAL
-    @StepFireworks
-  ENDIF
-  IF PHYS_TICK>=PHYSICS_INTERVAL
-    PHYS_TICK=PHYS_TICK-PHYSICS_INTERVAL
+    PHYS_TICK=0
     @StepFireworks
   ENDIF
 
@@ -135,8 +132,8 @@ PROC UpdateHarborClock
   SFXTICK=SFXTICK+ELAPSED
   BLIMP_TICK=BLIMP_TICK+ELAPSED
 
-  ' Limit stale simulation catch-up after a long stall.
-  IF PHYS_TICK>4 THEN PHYS_TICK=4
+  ' Limit backlog to one simulation step to avoid burst updates.
+  IF PHYS_TICK>PHYSICS_INTERVAL THEN PHYS_TICK=PHYSICS_INTERVAL
 
   IF BLIMP_TICK>=BLIMP_INTERVAL
     BLIMP_TICK=BLIMP_TICK-BLIMP_INTERVAL
