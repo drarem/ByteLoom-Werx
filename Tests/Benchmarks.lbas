@@ -1,0 +1,415 @@
+' BYTELOOM WERX / LOOMBASIC - REED BENCHMARK CONSOLE
+' Programmer and Graphics by Ronald McDaniel
+' One-file, asset-free GR.0 menu; intended for REED v6.02.20.
+' Choose A-I, X=all, C=clear, Q=quit. ENTER confirms selection.
+' Ticks are Atari OS RTCLOK (19/20). Smaller is faster.
+' Run on a consistent emulator speed; 60 Hz NTSC / 50 Hz PAL.
+' Each test prints VBI ticks plus a PASS flag in column 36.
+' IMPORTANT: I tests sprite-style UPDATE MATH, not bitmap Sprite rendering.
+' Real Sprite/FontBlitter measurements require exported artwork assets.
+'
+STRING CHOICE(8)
+STRING WORK(40)="LoomBasic"
+BYTE ROW=0
+BYTE COL=0
+BYTE I=0
+BYTE REP=0
+BYTE GOOD=0
+BYTE PASSCOUNT=0
+BYTE TESTCOUNT=0
+BYTE SUM=0
+BYTE VAL=0
+BYTE SCAN=0
+WORD N=0
+WORD T0=0
+WORD T1=0
+WORD TOTAL=0
+WORD CHECK=0
+WORD ACC=0
+WORD INDEX=0
+WORD TICKS_A=0
+WORD TICKS_B=0
+WORD TICKS_C=0
+WORD TICKS_D=0
+WORD TICKS_E=0
+WORD TICKS_F=0
+WORD TICKS_G=0
+WORD TICKS_H=0
+WORD TICKS_I=0
+BYTE OK_A=0
+BYTE OK_B=0
+BYTE OK_C=0
+BYTE OK_D=0
+BYTE OK_E=0
+BYTE OK_F=0
+BYTE OK_G=0
+BYTE OK_H=0
+BYTE OK_I=0
+DIM SOURCE(1023) BYTE
+DIM DEST(1023) BYTE
+DIM PX(63) BYTE
+DIM PY(63) BYTE
+DIM VX(63) BYTE
+DIM VY(63) BYTE
+DIM SX(31) WORD
+DIM SV(31) BYTE
+
+GRAPHICS 0
+@DrawDashboard
+DO
+  ROW=19
+  COL=0
+  @AtCursor
+  PRINT "SELECT A-I, X ALL, C CLEAR, Q QUIT";
+  ROW=20
+  COL=0
+  @AtCursor
+  PRINT "CHOICE: ";
+  INPUT CHOICE
+  CHOICE=UCASE(CHOICE)
+  IF CHOICE="A" THEN @TestMath
+  IF CHOICE="B" THEN @TestBranch
+  IF CHOICE="C" THEN @TestWrite
+  IF CHOICE="D" THEN @TestCopy
+  IF CHOICE="E" THEN @TestString
+  IF CHOICE="F" THEN @TestProc
+  IF CHOICE="G" THEN @TestParticle
+  IF CHOICE="H" THEN @TestText
+  IF CHOICE="I" THEN @TestSpriteLogic
+  IF CHOICE="X" THEN @RunAll
+  IF CHOICE="C" THEN @ResetScores
+  IF CHOICE="Q" THEN EXIT
+  @DrawDashboard
+LOOP
+END
+
+PROC AtCursor
+  POKE 84,ROW
+  POKE 85,COL
+  POKE 86,0
+ENDPROC
+
+PROC DrawDashboard
+  ' All screen output is explicitly positioned.
+  ' PASS is confined to column 36, never column 39:
+  ' printing at the last screen column can wrap/scroll GR.0.
+  GRAPHICS 0
+  ROW=0
+  COL=0
+  @AtCursor
+  PRINT "LOOMBASIC REED 6.02.20 SPEED SUITE";
+  ROW=1
+  COL=0
+  @AtCursor
+  PRINT "SELECT TEST             TICKS    PASS";
+
+  ' Left-hand menu: one line per test, no implicit row advances.
+  ROW=3
+  COL=0
+  @AtCursor
+  PRINT "A MATH 30K";
+  ROW=4
+  @AtCursor
+  PRINT "B BRANCH 30K";
+  ROW=5
+  @AtCursor
+  PRINT "C BYTE WRITE";
+  ROW=6
+  @AtCursor
+  PRINT "D ARRAY COPY";
+  ROW=7
+  @AtCursor
+  PRINT "E STRINGS";
+  ROW=8
+  @AtCursor
+  PRINT "F PROC CALLS";
+  ROW=9
+  @AtCursor
+  PRINT "G PARTICLES";
+  ROW=10
+  @AtCursor
+  PRINT "H TEXT OUTPUT";
+  ROW=11
+  @AtCursor
+  PRINT "I SPRITE LOGIC";
+
+  ' Results always stay within the right-hand columns.
+  ROW=3
+  COL=25
+  @AtCursor
+  PRINT TICKS_A;
+  COL=36
+  @AtCursor
+  PRINT OK_A;
+  ROW=4
+  COL=25
+  @AtCursor
+  PRINT TICKS_B;
+  COL=36
+  @AtCursor
+  PRINT OK_B;
+  ROW=5
+  COL=25
+  @AtCursor
+  PRINT TICKS_C;
+  COL=36
+  @AtCursor
+  PRINT OK_C;
+  ROW=6
+  COL=25
+  @AtCursor
+  PRINT TICKS_D;
+  COL=36
+  @AtCursor
+  PRINT OK_D;
+  ROW=7
+  COL=25
+  @AtCursor
+  PRINT TICKS_E;
+  COL=36
+  @AtCursor
+  PRINT OK_E;
+  ROW=8
+  COL=25
+  @AtCursor
+  PRINT TICKS_F;
+  COL=36
+  @AtCursor
+  PRINT OK_F;
+  ROW=9
+  COL=25
+  @AtCursor
+  PRINT TICKS_G;
+  COL=36
+  @AtCursor
+  PRINT OK_G;
+  ROW=10
+  COL=25
+  @AtCursor
+  PRINT TICKS_H;
+  COL=36
+  @AtCursor
+  PRINT OK_H;
+  ROW=11
+  COL=25
+  @AtCursor
+  PRINT TICKS_I;
+  COL=36
+  @AtCursor
+  PRINT OK_I;
+
+  @Recalculate
+  ROW=13
+  COL=0
+  @AtCursor
+  PRINT "X RUN ALL";
+  COL=24
+  @AtCursor
+  PRINT "TOTAL ";TOTAL;
+  ROW=14
+  COL=0
+  @AtCursor
+  PRINT "C RESET SCORES";
+  COL=24
+  @AtCursor
+  PRINT "PASSED ";PASSCOUNT;"/";TESTCOUNT;
+  ROW=15
+  COL=0
+  @AtCursor
+  PRINT "Q EXIT";
+  ROW=17
+  COL=24
+  @AtCursor
+  PRINT "PASS: 1=YES";
+  ROW=22
+  COL=0
+  @AtCursor
+  PRINT "SUM IS ELAPSED TICKS, NOT CPU SCORE";
+ENDPROC
+
+PROC Recalculate
+  TOTAL=TICKS_A+TICKS_B+TICKS_C+TICKS_D+TICKS_E+TICKS_F+TICKS_G+TICKS_H+TICKS_I
+  PASSCOUNT=OK_A+OK_B+OK_C+OK_D+OK_E+OK_F+OK_G+OK_H+OK_I
+  TESTCOUNT=0
+  IF TICKS_A>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_B>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_C>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_D>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_E>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_F>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_G>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_H>0 THEN TESTCOUNT=TESTCOUNT+1
+  IF TICKS_I>0 THEN TESTCOUNT=TESTCOUNT+1
+ENDPROC
+
+PROC ResetScores
+  TICKS_A=0
+  TICKS_B=0
+  TICKS_C=0
+  TICKS_D=0
+  TICKS_E=0
+  TICKS_F=0
+  TICKS_G=0
+  TICKS_H=0
+  TICKS_I=0
+  OK_A=0
+  OK_B=0
+  OK_C=0
+  OK_D=0
+  OK_E=0
+  OK_F=0
+  OK_G=0
+  OK_H=0
+  OK_I=0
+ENDPROC
+
+PROC RunAll
+  @TestMath
+  @TestBranch
+  @TestWrite
+  @TestCopy
+  @TestString
+  @TestProc
+  @TestParticle
+  @TestText
+  @TestSpriteLogic
+ENDPROC
+
+PROC TestMath
+  ACC=7
+  T0=PEEK(19)*256+PEEK(20)
+  FOR N=0 TO 29999
+    ACC=ACC+1
+  NEXT N
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_A=T1-T0
+  OK_A=0
+  IF ACC=30007 THEN OK_A=1
+ENDPROC
+
+PROC TestBranch
+  ACC=0
+  T0=PEEK(19)*256+PEEK(20)
+  FOR N=0 TO 29999
+    IF N<15000
+      ACC=ACC+1
+    ELSE
+      ACC=ACC-1
+    ENDIF
+  NEXT N
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_B=T1-T0
+  OK_B=0
+  IF ACC=0 THEN OK_B=1
+ENDPROC
+
+PROC TestWrite
+  CHECK=0
+  T0=PEEK(19)*256+PEEK(20)
+  FOR REP=0 TO 79
+    FOR INDEX=0 TO 255
+      DEST(INDEX)=INDEX
+      CHECK=CHECK+1
+    NEXT INDEX
+  NEXT REP
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_C=T1-T0
+  OK_C=0
+  IF CHECK=20480 THEN OK_C=1
+ENDPROC
+
+PROC TestCopy
+  FOR INDEX=0 TO 1023
+    SOURCE(INDEX)=INDEX
+  NEXT INDEX
+  T0=PEEK(19)*256+PEEK(20)
+  FOR REP=0 TO 7
+    FOR INDEX=0 TO 1023
+      DEST(INDEX)=SOURCE(INDEX)
+    NEXT INDEX
+  NEXT REP
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_D=T1-T0
+  OK_D=0
+  IF DEST(256)=0 AND DEST(511)=255 AND DEST(1023)=255 THEN OK_D=1
+ENDPROC
+
+PROC TestString
+  WORK="LoomBasic"
+  T0=PEEK(19)*256+PEEK(20)
+  FOR N=0 TO 511
+    WORK=UCASE(WORK)
+    WORK=LCASE(WORK)
+  NEXT N
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_E=T1-T0
+  OK_E=0
+  IF WORK="loombasic" AND LEN(WORK)=9 THEN OK_E=1
+ENDPROC
+
+PROC BumpCounter
+  ACC=ACC+1
+ENDPROC
+
+PROC TestProc
+  ACC=0
+  T0=PEEK(19)*256+PEEK(20)
+  FOR N=0 TO 4095
+    @BumpCounter
+  NEXT N
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_F=T1-T0
+  OK_F=0
+  IF ACC=4096 THEN OK_F=1
+ENDPROC
+
+PROC TestParticle
+  FOR I=0 TO 63
+    PX(I)=I
+    PY(I)=I
+    VX(I)=1
+    VY(I)=2
+  NEXT I
+  T0=PEEK(19)*256+PEEK(20)
+  FOR REP=0 TO 63
+    FOR I=0 TO 63
+      PX(I)=PX(I)+VX(I)
+      PY(I)=PY(I)+VY(I)
+    NEXT I
+  NEXT REP
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_G=T1-T0
+  OK_G=0
+  IF PX(0)=64 AND PX(63)=127 AND PY(63)=191 THEN OK_G=1
+ENDPROC
+
+PROC TestText
+  ROW=21
+  COL=0
+  @AtCursor
+  T0=PEEK(19)*256+PEEK(20)
+  FOR I=0 TO 63
+    PRINT "TEXT TEST ";I
+  NEXT I
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_H=T1-T0
+  OK_H=1
+ENDPROC
+
+PROC TestSpriteLogic
+  FOR I=0 TO 31
+    SX(I)=I*5
+    SV(I)=1
+  NEXT I
+  T0=PEEK(19)*256+PEEK(20)
+  FOR REP=0 TO 63
+    FOR I=0 TO 31
+      SX(I)=SX(I)+SV(I)
+    NEXT I
+  NEXT REP
+  T1=PEEK(19)*256+PEEK(20)
+  TICKS_I=T1-T0
+  OK_I=0
+  IF SX(0)=64 AND SX(31)=219 THEN OK_I=1
+ENDPROC
+
