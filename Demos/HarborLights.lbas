@@ -1,0 +1,332 @@
+' HARBOR LIGHTS - REED v6.02.20
+' Programmer and Graphics by Ronald McDaniel
+' Modernized LoomBASIC demonstration: 4 firework groups x 8 sparks.
+' Original stable release: Harbor Lights v6.01.77 (4 x 8).
+'
+' PROJECT ASSETS (preserve these existing artwork and music IDs):
+'   Map 0; font banks 0..3 animate the water.
+'   FontBlitter object 0 = rocket, 1 = spark, 2 = moon.
+'   PMG players 0..3 form the blimp; player 3 animates.
+'   LoomMusic Song 1 uses POKEY voices 1..3; voice 4 is SFX.
+'   Export FontBlitter artwork objects 0,1,2 and the PMG frames.
+' Stable particle budget: 4 groups x 8 slots = 32 total.
+' Limit simultaneous active groups to 3 to protect frame pacing.
+
+CONST GROUPS=4
+CONST SPARKS_PER_GROUP=8
+CONST SLOT_COUNT=32
+CONST HIDDEN=255
+CONST ROCKET_Y=112
+CONST SPARK_BOTTOM=119
+CONST MAX_ACTIVE_GROUPS=3
+CONST WATER_INTERVAL=6
+CONST PHYSICS_INTERVAL=2
+CONST BLIMP_INTERVAL=12
+CONST BLIMP_TOP=22
+CONST BLIMP_HEIGHT_RANGE=44
+
+BYTE FRAME=0
+BYTE WATER_TICK=0
+BYTE PHYS_TICK=0
+BYTE LASTCLOCK=0
+BYTE THISCLOCK=0
+BYTE ELAPSED=0
+BYTE CYCLE=0
+BYTE I=0
+BYTE J=0
+BYTE K=0
+BYTE ALIVE=0
+BYTE ACTIVEGROUPS=0
+BYTE BLIMP_TICK=0
+INT BLIMP_X=260
+INT BLIMP_Y=36
+
+' Firework group state.  Four entries: indexes 0..3.
+DIM PENDING(3) BYTE
+DIM RX(3) WORD
+DIM RY(3) WORD
+DIM RT(3) BYTE
+DIM ROCKETSPEED(3) BYTE
+DIM EXPLODEY(3) BYTE
+DIM BURSTAGE(3) BYTE
+
+' 32 FontBlitter slots: indices 0..31.
+' Each group reuses its initial rocket slot as spark 0 after bursting.
+DIM VX(31) BYTE
+DIM VY(31) BYTE
+DIM LEFTSIDE(31) BYTE
+DIM UPWARD(31) BYTE
+DIM LIFE(31) BYTE
+DIM BO(31) BYTE
+DIM BX(31) WORD
+DIM BY(31) WORD
+DIM BF(31) BYTE
+
+' Nonblocking voice-4 fireworks effect.
+BYTE SFXMODE=0
+BYTE SFXAGE=0
+BYTE SFXTICK=0
+BYTE SFXPULSE=0
+BYTE SFXVOL=0
+BYTE SFXFREQ=0
+BYTE SFXRANDOM=0
+
+' ----------------------------------------------------------------
+' Initialize the same display, fonts, music and PMG as Harbor Lights.
+' ----------------------------------------------------------------
+ScreenHide
+DrawMapIndex 0
+EnableDLI
+SetFont 0
+StartMusic
+DrawPMG
+@MoveBlimp
+SoundOff 4
+
+FOR I=0 TO 3
+  RX(I)=30+I*76
+  RY(I)=ROCKET_Y
+  RT(I)=0
+  PENDING(I)=0
+  BURSTAGE(I)=0
+NEXT I
+
+FOR K=0 TO 31
+  BO(K)=HIDDEN
+  BX(K)=0
+  BY(K)=0
+  BF(K)=0
+  LIFE(K)=0
+NEXT K
+
+FontBlitUpdateAll ADR(BO),ADR(BX),ADR(BY),ADR(BF),SLOT_COUNT
+LASTCLOCK=PEEK(20)
+ScreenShow
+
+DO
+  PAUSE
+  @UpdateHarborClock
+  PMGTick
+
+  ' Bound catch-up to two physics ticks per frame: no long catch-up
+  ' spiral if FontBlitter has an unexpectedly expensive update.
+  IF PHYS_TICK>=PHYSICS_INTERVAL
+    PHYS_TICK=PHYS_TICK-PHYSICS_INTERVAL
+    @StepFireworks
+  ENDIF
+  IF PHYS_TICK>=PHYSICS_INTERVAL
+    PHYS_TICK=PHYS_TICK-PHYSICS_INTERVAL
+    @StepFireworks
+  ENDIF
+
+  FontBlitUpdateAll ADR(BO),ADR(BX),ADR(BY),ADR(BF),SLOT_COUNT
+LOOP
+
+' Advance clocks using Atari RTCLOK low byte ($14).
+' The subtraction preserves elapsed-time remainders instead of
+' throwing them away when a render takes more than one VBI.
+PROC UpdateHarborClock
+  THISCLOCK=PEEK(20)
+  IF THISCLOCK=LASTCLOCK THEN RETURN
+  ELAPSED=THISCLOCK-LASTCLOCK
+  LASTCLOCK=THISCLOCK
+  WATER_TICK=WATER_TICK+ELAPSED
+  PHYS_TICK=PHYS_TICK+ELAPSED
+  SFXTICK=SFXTICK+ELAPSED
+  BLIMP_TICK=BLIMP_TICK+ELAPSED
+
+  ' Limit stale simulation catch-up after a long stall.
+  IF PHYS_TICK>4 THEN PHYS_TICK=4
+
+  IF BLIMP_TICK>=BLIMP_INTERVAL
+    BLIMP_TICK=BLIMP_TICK-BLIMP_INTERVAL
+    @StepBlimp
+  ENDIF
+  IF SFXTICK>=1
+    SFXTICK=0
+    @StepHarborSFX
+  ENDIF
+  IF WATER_TICK>=WATER_INTERVAL
+    WATER_TICK=WATER_TICK-WATER_INTERVAL
+    FRAME=FRAME+1
+    IF FRAME>3 THEN FRAME=0
+    FontBlitSetBackgroundBank FRAME
+  ENDIF
+ENDPROC
+
+' One firework physics/scheduling step, independent of screen redraw.
+PROC StepFireworks
+  CYCLE=CYCLE+1
+  IF CYCLE>=180 THEN CYCLE=0
+
+  ACTIVEGROUPS=0
+  FOR I=0 TO 3
+    IF RT(I)<>0 THEN ACTIVEGROUPS=ACTIVEGROUPS+1
+  NEXT I
+
+  FOR I=0 TO 3
+    IF RT(I)=0
+      IF CYCLE=1+I*22 OR CYCLE=91+I*22 THEN PENDING(I)=1
+      IF PENDING(I)=1 AND ACTIVEGROUPS<MAX_ACTIVE_GROUPS
+        @LaunchRocket
+      ENDIF
+    ENDIF
+    IF RT(I)=1 THEN @RiseRocket
+  NEXT I
+
+  FOR I=0 TO 3
+    IF RT(I)=2 THEN @UpdateBurst
+  NEXT I
+ENDPROC
+
+PROC LaunchRocket
+  PENDING(I)=0
+  ACTIVEGROUPS=ACTIVEGROUPS+1
+  RT(I)=1
+  RY(I)=ROCKET_Y
+  ROCKETSPEED(I)=2+(RANDOM16() MOD 3)
+  EXPLODEY(I)=18+(RANDOM16() MOD 45)
+  K=I*SPARKS_PER_GROUP
+  BX(K)=RX(I)
+  BY(K)=RY(I)
+  BF(K)=0
+  BO(K)=0
+ENDPROC
+
+PROC RiseRocket
+  K=I*SPARKS_PER_GROUP
+  IF RY(I)>EXPLODEY(I)+ROCKETSPEED(I)
+    RY(I)=RY(I)-ROCKETSPEED(I)
+    BY(K)=RY(I)
+  ELSE
+    RY(I)=EXPLODEY(I)
+    BY(K)=RY(I)
+    RT(I)=2
+    BURSTAGE(I)=0
+    SFXMODE=1
+    SFXAGE=0
+    Sound 4,48,8,13
+    @InitBurst
+  ENDIF
+ENDPROC
+
+' Eight sparks per burst, preserving the original lightweight directions.
+PROC InitBurst
+  FOR J=0 TO 7
+    K=I*SPARKS_PER_GROUP+J
+    BO(K)=1
+    BX(K)=RX(I)
+    BY(K)=RY(I)
+    BF(K)=0
+    LIFE(K)=15
+    LEFTSIDE(K)=0
+    UPWARD(K)=1
+    VX(K)=1+((J+I*2) MOD 3)
+    VY(K)=1+((J+I) MOD 3)
+    IF J=1 OR J=3 OR J=5 OR J=7 THEN LEFTSIDE(K)=1
+    IF J=0 OR J=1 THEN VY(K)=0
+    IF J=2 OR J=3 THEN VX(K)=0
+    IF J=4 OR J=5 THEN UPWARD(K)=0
+  NEXT J
+ENDPROC
+
+PROC UpdateBurst
+  BURSTAGE(I)=BURSTAGE(I)+1
+  ALIVE=0
+  FOR J=0 TO 7
+    K=I*SPARKS_PER_GROUP+J
+    IF LIFE(K)>0
+      LIFE(K)=LIFE(K)-1
+      IF LIFE(K)=0
+        BO(K)=HIDDEN
+      ELSE
+        ALIVE=ALIVE+1
+        IF VX(K)>0
+          IF LEFTSIDE(K)=1
+            IF BX(K)>VX(K) THEN BX(K)=BX(K)-VX(K)
+          ELSE
+            IF BX(K)+VX(K)<316 THEN BX(K)=BX(K)+VX(K)
+          ENDIF
+        ENDIF
+        IF BURSTAGE(I)=9
+          IF VX(K)>1 THEN VX(K)=VX(K)-1
+        ENDIF
+        IF (BURSTAGE(I) MOD 3)=0
+          IF UPWARD(K)=1
+            IF VY(K)>0 THEN VY(K)=VY(K)-1
+            IF VY(K)=0 THEN UPWARD(K)=0
+          ELSE
+            IF VY(K)<6 THEN VY(K)=VY(K)+1
+          ENDIF
+        ENDIF
+        IF UPWARD(K)=1
+          IF BY(K)>VY(K) THEN BY(K)=BY(K)-VY(K)
+        ELSE
+          BY(K)=BY(K)+VY(K)
+        ENDIF
+        IF BY(K)>SPARK_BOTTOM THEN BO(K)=HIDDEN
+        BF(K)=0
+        IF LIFE(K)<8 THEN BF(K)=2
+        IF LIFE(K)<4 THEN BF(K)=4
+      ENDIF
+    ENDIF
+  NEXT J
+  IF ALIVE=0 THEN RT(I)=0
+ENDPROC
+
+PROC StepBlimp
+  BLIMP_X=BLIMP_X-1
+  ' BLIMP_X is signed INT, so negative values are intentional.
+  IF BLIMP_X<-52
+    BLIMP_X=320
+    BLIMP_Y=BLIMP_TOP+(RANDOM16() MOD BLIMP_HEIGHT_RANGE)
+  ENDIF
+  @MoveBlimp
+ENDPROC
+
+PROC MoveBlimp
+  ' Preserve editor artwork spacing: 16-pixel centers per player.
+  @MovePMG 0,BLIMP_X,BLIMP_Y
+  @MovePMG 1,BLIMP_X+16,BLIMP_Y
+  @MovePMG 2,BLIMP_X+32,BLIMP_Y
+  @MovePMG 3,BLIMP_X+48,BLIMP_Y
+ENDPROC
+
+PROC StepHarborSFX
+  IF SFXMODE=0 THEN RETURN
+  SFXAGE=SFXAGE+1
+  IF SFXMODE=1
+    IF SFXAGE<7
+      SFXFREQ=48+SFXAGE*9
+      SFXVOL=14-SFXAGE*2
+      Sound 4,SFXFREQ,8,SFXVOL
+    ELSE
+      SoundOff 4
+      SFXMODE=2
+      SFXAGE=0
+      SFXPULSE=0
+    ENDIF
+  ELSE
+    IF SFXAGE>=50
+      SoundOff 4
+      SFXPULSE=0
+      SFXMODE=0
+    ELSE
+      IF SFXPULSE=1
+        SoundOff 4
+        SFXPULSE=0
+      ELSE
+        SFXRANDOM=RANDOM16() MOD 10
+        IF SFXRANDOM=0
+          SFXFREQ=20+(RANDOM16() MOD 50)
+          SFXVOL=8
+          IF SFXAGE>30 THEN SFXVOL=5
+          IF SFXAGE>43 THEN SFXVOL=3
+          Sound 4,SFXFREQ,15,SFXVOL
+          SFXPULSE=1
+        ENDIF
+      ENDIF
+    ENDIF
+  ENDIF
+ENDPROC
+
