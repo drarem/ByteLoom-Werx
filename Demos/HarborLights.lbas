@@ -3,7 +3,7 @@
 ' Modernized LoomBASIC demonstration: 4 firework groups x 8 sparks.
 ' Smooth pacing variant: at most one firework physics pass per loop.
 ' Original stable release: Harbor Lights v6.01.77 (4 x 8).
-'
+' 
 ' PROJECT ASSETS (preserve these existing artwork and music IDs):
 '   Map 0; font banks 0..3 animate the water.
 '   FontBlitter object 0 = rocket, 1 = spark, 2 = moon.
