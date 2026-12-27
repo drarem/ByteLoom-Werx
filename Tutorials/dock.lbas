@@ -1,0 +1,30 @@
+BYTE X=19,Y,DROPX,JOY
+BYTE ROUNDNO,SCORE,TICK
+GRAPHICS 0
+HideCursor
+FOR ROUNDNO=1 TO 10
+  DROPX=RAND(34)+3
+  FOR Y=2 TO 19
+    POS@ DROPX,Y
+    Text "*"
+    FOR TICK=1 TO 4
+      POS@ X,20
+      Text "   "
+      JOY=STICK(0)
+      IF (JOY & 4)=0 AND X>2 THEN X=X-1
+      IF (JOY & 8)=0 AND X<35 THEN X=X+1
+      POS@ X,20
+      Text "[=]"
+      PAUSE
+    NEXT TICK
+    POS@ DROPX,Y
+    Text " "
+  NEXT Y
+  IF DROPX>=X AND DROPX<=X+2 THEN SCORE=SCORE+1
+  POS@ 2,0
+  Text "CATCHES "
+  TextNum SCORE,2
+NEXT ROUNDNO
+POS@ 2,22
+Text "END OF RUN"
+WaitKey()

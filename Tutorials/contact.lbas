@@ -1,0 +1,10 @@
+DrawMap 0
+Sprite 0,0,24,80,0
+Sprite 1,1,160,80,0
+SpriteVelocity 0,60,0
+DO
+  SpriteVelocityTick
+  SpriteHit 0,1
+  IF SB_RESULT=1 THEN SpriteStop 0
+  UpdateSprites
+LOOP

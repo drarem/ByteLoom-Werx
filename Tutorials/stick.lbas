@@ -1,0 +1,9 @@
+GRAPHICS 0
+HideCursor
+DO
+  POS@ 3,3
+  TextNum STICK(0),2
+  POS@ 3,5
+  TextNum STRIG(0),1
+  PAUSE
+LOOP

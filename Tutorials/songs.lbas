@@ -1,0 +1,11 @@
+GRAPHICS 0
+SelectSong 0
+StartMusic
+PRINT "SONG ONE"
+WaitKey()
+SelectSong 1
+PRINT "SONG TWO"
+WaitKey()
+StopMusic
+PRINT "SILENCE"
+WaitKey()

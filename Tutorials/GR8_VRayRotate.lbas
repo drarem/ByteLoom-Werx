@@ -1,0 +1,17 @@
+' GR.8 page 1, artwork 1. Trigger clears the sweep.
+WORD PX=150
+DrawGraphicsPage 1
+Sprite 0,1,PX,60,0
+VRay 173,94,0,60,1
+VRayRotate 0,2,5
+
+DO
+  MoveSprite 0,PX,60
+  UpdateSprites
+  IF STRIG(0)=0 THEN EXIT
+  PX=PX+2
+  IF PX>280 THEN PX=0
+LOOP
+VRayOff 0
+UpdateSprites
+WaitKey()

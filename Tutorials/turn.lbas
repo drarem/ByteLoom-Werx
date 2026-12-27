@@ -1,0 +1,7 @@
+RotateArtwork 1,270,16,1
+DrawGraphicsPage 0
+Sprite 0,1,152,88,0
+SpriteRotate 0,45,8
+DO
+  UpdateSprites
+LOOP

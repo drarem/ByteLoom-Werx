@@ -1,0 +1,13 @@
+WORD PX=80,PY=80
+BYTE JOY
+DrawMap 0
+Sprite 0,0,PX,PY,0
+DO
+  JOY=STICK(0)
+  IF (JOY & 4)=0 AND PX>0 THEN PX=PX-1
+  IF (JOY & 8)=0 AND PX<312 THEN PX=PX+1
+  IF (JOY & 1)=0 AND PY>0 THEN PY=PY-1
+  IF (JOY & 2)=0 AND PY<184 THEN PY=PY+1
+  MoveSprite 0,PX,PY
+  UpdateSprites
+LOOP

@@ -1,0 +1,17 @@
+' GR.8 page 1, artwork 1, frame 0. Press the trigger to clear the ray.
+WORD ANGLE,PX=150
+DrawGraphicsPage 1
+Sprite 0,1,PX,60,0
+VCircle 160,96,62,1
+DO
+  VRay 160,96,ANGLE,60,1
+  MoveSprite 0,PX,60
+  UpdateSprites
+  IF STRIG(0)=0 THEN EXIT
+  PX=PX+2
+  IF PX>280 THEN PX=0
+  ANGLE=ANGLE+2
+  IF ANGLE>=360 THEN ANGLE=ANGLE-360
+LOOP
+UpdateSprites
+WaitKey()
