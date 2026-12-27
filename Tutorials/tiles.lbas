@@ -1,0 +1,11 @@
+WORD GLYPH=0
+GRAPHICS 0
+WorldInit
+WorldLoad
+WorldFollowGlobal 512,512
+WorldWait
+GLYPH=WorldGet(64,64)
+WaitKey()
+WorldShutdown
+PRINT GLYPH
+WaitKey()

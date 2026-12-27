@@ -1,0 +1,9 @@
+ArtworkFrames 0,3
+DrawMap 0
+Sprite 0,0,80,80,IDLE
+Sprite 1,0,80,80,IDLE
+Sprite 2,0,80,80,IDLE
+SpritePathGroup 0,2,CIRCLE,EVEN
+DO
+  UpdateSprites
+LOOP

@@ -1,0 +1,13 @@
+DrawMap 0
+Sprite 0,0,120,144,0
+SpriteVelocity 0,0,-40
+SpriteGravity 0,30,20
+SpriteFallSpeed 0,110
+DO
+  SpriteVelocityTick
+  IF SpriteY(0)>160
+    MoveSprite 0,120,144
+    SpriteVelocity 0,0,-40
+  ENDIF
+  UpdateSprites
+LOOP

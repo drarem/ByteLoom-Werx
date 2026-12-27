@@ -1,0 +1,9 @@
+GRAPHICS 8+16
+VectorInit 8
+VCircle 160,96,64,1
+VCircle 160,96,32,1
+VLine 96,96,224,96,1
+VLine 160,32,160,160,1
+VLine 160,96,200,56,1
+VCircleF 184,72,3,1
+WaitKey()

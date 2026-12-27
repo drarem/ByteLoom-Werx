@@ -1,0 +1,16 @@
+BYTE RIGHTWARD=1
+DrawMap 0
+Sprite 0,0,16,80,0
+SpriteVelocity 0,60,0
+DO
+  SpriteVelocityTick
+  IF RIGHTWARD=1 AND SpriteX(0)>=288
+    SpriteVelocity 0,-60,0
+    RIGHTWARD=0
+  ENDIF
+  IF RIGHTWARD=0 AND SpriteX(0)<=16
+    SpriteVelocity 0,60,0
+    RIGHTWARD=1
+  ENDIF
+  UpdateSprites
+LOOP

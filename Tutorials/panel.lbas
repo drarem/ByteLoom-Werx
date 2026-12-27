@@ -1,0 +1,12 @@
+WORD SCORE=0
+BYTE I=0
+GRAPHICS 0
+HideCursor
+POS@ 2,2
+Text "SCORE"
+FOR I=1 TO 10
+  SCORE=SCORE+25
+  POS@ 9,2
+  TextNum SCORE,5
+  WaitKey()
+NEXT I

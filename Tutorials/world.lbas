@@ -1,0 +1,16 @@
+WORD PX=512,PY=512,CX=0,CY=0
+BYTE JOY=15
+GRAPHICS 0
+WorldInit
+WorldLoad
+DO
+  JOY=STICK(0)
+  IF (JOY & 4)=0 AND PX>1 THEN PX=PX-2
+  IF (JOY & 8)=0 AND PX<1022 THEN PX=PX+2
+  IF (JOY & 1)=0 AND PY>0 THEN PY=PY-1
+  IF (JOY & 2)=0 AND PY<1023 THEN PY=PY+1
+  WorldFollowGlobal PX,PY
+  WorldWait
+  CX=WorldGlobalX()
+  CY=WorldGlobalY()
+LOOP
