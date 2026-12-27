@@ -1,4 +1,0 @@
-BuildDetails ON
-GRAPHICS 0
-PRINT "BASELINE"
-WaitKey()

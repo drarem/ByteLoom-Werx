@@ -1,9 +1,0 @@
-TextBoxDelay 12
-DrawMap 0
-TextBoxClear 1
-TextBoxWrite 1,"TOWER CALLING."
-TextBoxWrite 1,"WE HAVE YOUR SIGNAL."
-TextBoxWrite 1,"REDUCE SPEED."
-WaitKey()
-TextBoxWrite 1,"CLEARED TO LAND."
-WaitKey()
