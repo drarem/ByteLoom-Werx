@@ -1,10 +1,18 @@
-BYTE COL
+BYTE COL,X
 GRAPHICS 0
-BandInit 0,8
+BandInit 1,8
+
 FOR COL=0 TO 60 STEP 4
   BandPut COL,3,33
 NEXT COL
-WaitKey()
-BandMove 16,0
-WaitKey()
-BandShutdown
+
+DO
+  FOR X=0 TO 128 STEP 2
+    BandMove X,0
+    PAUSE
+  NEXT X
+  FOR X=128 TO 0 STEP -2
+    BandMove X,0
+    PAUSE
+  NEXT X
+LOOP

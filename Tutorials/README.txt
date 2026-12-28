@@ -1,4 +1,4 @@
-LoomBASIC | ByteLoom Werx v6.05.11
+LoomBASIC | ByteLoom Werx v6.05.12
 Skulltip Studios | Support and licensing: drarem@gmail.com
 
 Open one listing at a time in the IDE. Supply the Mill assets listed below.
@@ -24,7 +24,7 @@ For GR.0 cell alignment, see page 31 of the guide.
 19   dialogue.lbas   |   A conversation window   |   GR.0 map 0 with TextBox 1
 20   world.lbas   |   Which camera do you mean?   |   GR.0, 128×128 MapMaker world, up to 16 glyphs
 21   tiles.lbas   |   Tiles, windows and pixels   |   Same compact world as the previous listing
-22   band.lbas   |   Scroll only a band   |   No authored artwork required
+22   band.lbas   |   Scroll only a band   |   GR.0, no assets. Automatic left/right pan. Use BandInit 1,8 in place of the older guide listing.
 23   effect.lbas   |   A trigger sound   |   Joystick 0, no music required
 24   songs.lbas   |   Change the soundtrack   |   Two compatible resident songs in slots 0 and 1
 25   copy.lbas   |   Move a block of memory   |   No Mill assets
