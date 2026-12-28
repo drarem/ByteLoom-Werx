@@ -1,0 +1,346 @@
+' ByteLoom Werx / LoomBASIC 6.05.14 - Skulltip Studios
+' Asset-free GR.0. BASE and NEW run in the same build.
+' X runs all nine. Repeat to alternate which version runs first.
+' Lower RTCLOK ticks are better. Compare on the same PAL/NTSC setup.
+' A/B/C/F use INC or DEC. D uses whole-array COPY.
+' E/G/H/I deliberately repeat identical code as timing controls.
+' H times scrolling PRINT only. I measures logic, not rendering.
+' OK 1 means both checks passed. The dash means no output check.
+STRING CHOICE(8)
+STRING WORK(40)
+BYTE I,REP,GOOD,SLOT,MODE,ORDER,RUNID,J,YROW,HI8
+WORD N,T0,NOWT,CHECK,ACC,INDEX,BASESUM,NEWSUM
+DIM BASETIME(8) WORD
+DIM NEWTIME(8) WORD
+DIM OKAY(8) BYTE
+DIM DONE(8) BYTE
+DIM SOURCE(1023) BYTE
+DIM DEST(1023) BYTE
+DIM PX(63) BYTE
+DIM PY(63) BYTE
+DIM VX(63) BYTE
+DIM VY(63) BYTE
+DIM SX(31) WORD
+DIM SV(31) BYTE
+
+ORDER=0
+@ResetScores
+DO
+  @Dashboard
+  INPUT CHOICE
+  CHOICE=UCASE(CHOICE)
+  IF CHOICE="Q" THEN EXIT
+  IF CHOICE="R" THEN @ResetScores
+  IF CHOICE="X"
+    FOR RUNID=0 TO 8
+      SLOT=RUNID
+      @Pair
+    NEXT RUNID
+  ENDIF
+  IF LEN(CHOICE)=1
+    IF ASC(CHOICE)>=65 AND ASC(CHOICE)<=73
+      SLOT=ASC(CHOICE)-65
+      @Pair
+    ENDIF
+  ENDIF
+LOOP
+END
+
+PROC ResetScores
+  FILL DONE,0
+  ORDER=0
+ENDPROC
+
+PROC Dashboard
+  GRAPHICS 0
+  ' Move the OS editor cursor off the title before direct HUD writes.
+  POKE 84,21
+  POKE 85,2
+  POKE 86,0
+  PRINT "CHOICE: ";
+  POS@ 3,0
+  Text "LOOMBASIC  /  SPEED TEST  6.05.14"
+  POS@ 1,2
+  Text "TEST              BASE    NEW    OK"
+  POS@ 1,4
+  Text "A MATH 30K"
+  POS@ 1,5
+  Text "B BRANCH 30K"
+  POS@ 1,6
+  Text "C BYTE WRITE"
+  POS@ 1,7
+  Text "D ARRAY COPY"
+  POS@ 1,8
+  Text "E STRINGS *"
+  POS@ 1,9
+  Text "F PROC CALLS"
+  POS@ 1,10
+  Text "G PARTICLES *"
+  POS@ 1,11
+  Text "H TEXT PRINT *"
+  POS@ 1,12
+  Text "I SPRITE MATH *"
+
+  BASESUM=0
+  NEWSUM=0
+  FOR J=0 TO 8
+    IF DONE(J)=1
+      YROW=4+J
+      POS@ 18,YROW
+      TextNum BASETIME(J),5
+      POS@ 26,YROW
+      TextNum NEWTIME(J),5
+      POS@ 35,YROW
+      IF J=7
+        Text "-"
+      ELSE
+        TextNum OKAY(J),1
+      ENDIF
+      BASESUM=BASESUM+BASETIME(J)
+      NEWSUM=NEWSUM+NEWTIME(J)
+    ENDIF
+  NEXT J
+  POS@ 1,14
+  Text "TOTAL TICKS"
+  POS@ 18,14
+  TextNum BASESUM,5
+  POS@ 26,14
+  TextNum NEWSUM,5
+  POS@ 1,16
+  Text "* SAME CODE / LOWER TICKS WIN"
+  POS@ 1,17
+  Text "OK 1=BOTH PASS  0=FAIL  -=TIME ONLY"
+  POS@ 1,19
+  Text "A-I TEST   X ALL   R RESET   Q QUIT"
+ENDPROC
+
+' Retry if the low byte wraps during the read.
+PROC ClockRead
+  DO
+    HI8=PEEK(19)
+    NOWT=HI8*256+PEEK(20)
+  LOOP UNTIL HI8=PEEK(19)
+ENDPROC
+
+PROC Pair
+  OKAY(SLOT)=1
+  FOR J=0 TO 1
+    MODE=J
+    IF ORDER=1 THEN MODE=1-J
+    GOOD=0
+    IF SLOT=0 THEN @TestMath
+    IF SLOT=1 THEN @TestBranch
+    IF SLOT=2 THEN @TestWrite
+    IF SLOT=3 THEN @TestCopy
+    IF SLOT=4 THEN @TestString
+    IF SLOT=5 THEN @TestProc
+    IF SLOT=6 THEN @TestParticle
+    IF SLOT=7 THEN @TestText
+    IF SLOT=8 THEN @TestSpriteLogic
+
+    IF MODE=0
+      BASETIME(SLOT)=NOWT-T0
+    ELSE
+      NEWTIME(SLOT)=NOWT-T0
+    ENDIF
+    IF GOOD=0 THEN OKAY(SLOT)=0
+  NEXT J
+  DONE(SLOT)=1
+  ORDER=1-ORDER
+ENDPROC
+
+PROC BumpCounter
+  ACC=ACC+1
+ENDPROC
+
+PROC BumpFast
+  INC ACC
+ENDPROC
+
+PROC TestMath
+  ACC=7
+  IF MODE=0
+    @ClockRead
+    T0=NOWT
+    FOR N=0 TO 29999
+      ACC=ACC+1
+    NEXT N
+    @ClockRead
+  ELSE
+    @ClockRead
+    T0=NOWT
+    FOR N=0 TO 29999
+      INC ACC
+    NEXT N
+    @ClockRead
+  ENDIF
+  IF ACC=30007 THEN GOOD=1
+ENDPROC
+
+PROC TestBranch
+  ACC=0
+  IF MODE=0
+    @ClockRead
+    T0=NOWT
+    FOR N=0 TO 29999
+      IF N<15000
+        ACC=ACC+1
+      ELSE
+        ACC=ACC-1
+      ENDIF
+    NEXT N
+    @ClockRead
+  ELSE
+    @ClockRead
+    T0=NOWT
+    FOR N=0 TO 29999
+      IF N<15000
+        INC ACC
+      ELSE
+        DEC ACC
+      ENDIF
+    NEXT N
+    @ClockRead
+  ENDIF
+  IF ACC=0 THEN GOOD=1
+ENDPROC
+
+PROC TestWrite
+  CHECK=0
+  FILL DEST,0
+  IF MODE=0
+    @ClockRead
+    T0=NOWT
+    FOR REP=0 TO 79
+      FOR INDEX=0 TO 255
+        DEST(INDEX)=INDEX
+        CHECK=CHECK+1
+      NEXT INDEX
+    NEXT REP
+    @ClockRead
+  ELSE
+    @ClockRead
+    T0=NOWT
+    FOR REP=0 TO 79
+      FOR INDEX=0 TO 255
+        DEST(INDEX)=INDEX
+        INC CHECK
+      NEXT INDEX
+    NEXT REP
+    @ClockRead
+  ENDIF
+  IF CHECK=20480 THEN GOOD=1
+  FOR INDEX=0 TO 255
+    IF DEST(INDEX)<>INDEX THEN GOOD=0
+  NEXT INDEX
+ENDPROC
+
+PROC TestCopy
+  FOR INDEX=0 TO 1023
+    SOURCE(INDEX)=INDEX
+  NEXT INDEX
+  FILL DEST,0
+  IF MODE=0
+    @ClockRead
+    T0=NOWT
+    FOR REP=0 TO 7
+      FOR INDEX=0 TO 1023
+        DEST(INDEX)=SOURCE(INDEX)
+      NEXT INDEX
+    NEXT REP
+    @ClockRead
+  ELSE
+    @ClockRead
+    T0=NOWT
+    FOR REP=0 TO 7
+      COPY SOURCE,DEST
+    NEXT REP
+    @ClockRead
+  ENDIF
+  GOOD=1
+  FOR INDEX=0 TO 1023
+    IF DEST(INDEX)<>SOURCE(INDEX) THEN GOOD=0
+  NEXT INDEX
+ENDPROC
+
+PROC TestString
+  WORK="LoomBasic"
+  @ClockRead
+  T0=NOWT
+  FOR N=0 TO 511
+    WORK=UCASE(WORK)
+    WORK=LCASE(WORK)
+  NEXT N
+  @ClockRead
+  IF WORK="loombasic" AND LEN(WORK)=9 THEN GOOD=1
+ENDPROC
+
+PROC TestProc
+  ACC=0
+  IF MODE=0
+    @ClockRead
+    T0=NOWT
+    FOR N=0 TO 4095
+      @BumpCounter
+    NEXT N
+    @ClockRead
+  ELSE
+    @ClockRead
+    T0=NOWT
+    FOR N=0 TO 4095
+      @BumpFast
+    NEXT N
+    @ClockRead
+  ENDIF
+  IF ACC=4096 THEN GOOD=1
+ENDPROC
+
+PROC TestParticle
+  FOR I=0 TO 63
+    PX(I)=I
+    PY(I)=I
+    VX(I)=1
+    VY(I)=2
+  NEXT I
+  @ClockRead
+  T0=NOWT
+  FOR REP=0 TO 63
+    FOR I=0 TO 63
+      PX(I)=PX(I)+VX(I)
+      PY(I)=PY(I)+VY(I)
+    NEXT I
+  NEXT REP
+  @ClockRead
+  IF PX(0)=64 AND PX(63)=127 AND PY(63)=191 THEN GOOD=1
+ENDPROC
+
+PROC TestText
+  GRAPHICS 0
+  POKE 84,21
+  POKE 85,0
+  POKE 86,0
+  @ClockRead
+  T0=NOWT
+  FOR I=0 TO 63
+    PRINT "TEXT TEST ";I
+  NEXT I
+  @ClockRead
+  GOOD=1
+ENDPROC
+
+PROC TestSpriteLogic
+  FOR I=0 TO 31
+    SX(I)=I*5
+    SV(I)=1
+  NEXT I
+  @ClockRead
+  T0=NOWT
+  FOR REP=0 TO 63
+    FOR I=0 TO 31
+      SX(I)=SX(I)+SV(I)
+    NEXT I
+  NEXT REP
+  @ClockRead
+  IF SX(0)=64 AND SX(31)=219 THEN GOOD=1
+ENDPROC
+
