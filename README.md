@@ -30,7 +30,7 @@ By default, ByteLoom Werx scans your code to select assets for each build. You c
 
 - **In the editor**, press **Ctrl+Space** for code suggestions. Press **F1** on a command to open its reference or on a declared symbol to jump to its definition.
 - **[LoomBASIC Programmer’s Guide](LoomBASIC_Programmers_Guide_6.05.11.pdf)** includes guided lessons, programming examples and a searchable command reference.
-- The **[examples archive](LoomBASIC_Examples_6.05.11.zip)** includes 27 LoomBASIC listings. Extract the archive and check `README.txt` for each program’s requirements.
+- The **[examples archive](Tutorials)** includes 27 LoomBASIC listings. Extract the archive and check `README.txt` for each program’s requirements.
 
 ## Support
 
