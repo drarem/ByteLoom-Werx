@@ -1,0 +1,1512 @@
+' GravHopper / LoomBASIC 6.05.14
+' LAYOUT_KEEP_MAP_BEFORE_FONTS
+' Large GRAV/HOPPER title reproduces the supplied START artwork as a
+' sparse screen-code stream. Only gameplay map 0 is linked.
+' RAM pass 3: centered title/scores, shared collision sampler, byte-oriented lookup
+' tables, direct high-score name offsets. All existing features retained.
+' NATIVE_RMT_VOICES 3 DROP 4
+' AGT2 channels 1..3 remain music; channel 4 is reserved for SFX.
+' Do not remove the three-voice directive: the compact sound routine
+' writes only AUDF4/AUDC4 directly, avoiding the generic Sound math.
+' OPTION toggles title/high scores; FIRE or START begins a run; 1 toggles music ON/OFF.
+' End score = base score + cash x completed deliveries (saturated at 65535).
+' Alternate memory-saving arrangement: original AGT2 channel 4 omitted.
+' Scores and music preference last until reset/exit; no disk I/O.
+' Eight fictional starter pilots receive randomized, beatable scores at launch only.
+' Preserve per-slot PMG hide/show and title cursor fix. Optional compact build
+' tool shrinks generated BASIC jumps without changing the frozen IDE.
+
+' MUSIC SOURCE:  https://asma.atari.org/asmadb/#/Composers/Pohjanlehto_Teemu/RebbStars.rmt
+' >>> BYTELOOM USER GAME BEGIN >>>
+' GravHopper - Lunar Courier, title / high scores / sound effects / Skulltip Studios / LoomBASIC 6.05.14
+' GR.0 Mill: painted collision overlay, split-font HUD and PMG zones.
+' Artwork 4 is the 8x8 ship with 16 headings. Artwork 1 is the particle.
+' Left/right rotate, trigger thrusts. Tile flags 0 clear, 1 solid, 2 danger, 3 pad.
+' Time intervals count game updates. Position units are sixteenths of a pixel.
+BuildDetails ON
+CONST SPLIT_FONT_SPRITES=1
+' Count of individually retained runtime HUD character cells.
+CONST HUD_COMPACT_CELLS=64
+CONST LAND_Y=176
+CONST START_X=48
+CONST START_Y=136
+CONST EXHAUST_MOVE_INTERVAL=3
+CONST CRASH_MOVE_INTERVAL=4
+CONST EXHAUST_LIFE=16
+CONST CRASH_BURST_LIFE=22
+CONST CRASH_EMIT_UNTIL=38
+' Time per tumble pose in game updates.
+CONST TUMBLE_TICKS=4
+CONST CRASH_RESPAWN_DELAY=90
+CONST EXHAUST_INTERVAL=4
+CONST PARTICLE_COUNT=8
+CONST VNEUTRAL=64
+CONST MAXV=108
+CONST MINV=20
+CONST THRUST_RATE=2
+CONST GRAVITY_RATE=12
+CONST FLIGHT_UPDATE_FRAMES=2
+CONST TURN_UPDATE_FRAMES=4
+CONST PARTICLE_CENTER_X=6
+CONST PARTICLE_CENTER_Y=8
+CONST MIN_Y=26
+CONST MIN_FY=MIN_Y << 4
+CONST CEILING_FALL_SPEED=4
+
+' Mission and flight state IDs (compile-time only).
+ENUM GREEN,RED,YELLOW,BLUE
+ENUM FLYING,LANDED,CRASHED,TUMBLING
+ENUM EMPTY,CARGO,PASSENGER
+CONST PAD_COUNT=4
+CONST NO_PAD=255
+CONST HOME_PAD=BLUE
+ENUM SEEKING,HAULING,PAYING
+ENUM BUY_FUEL,BUY_OXYGEN,BUY_SHIP,BUY_TICKET
+
+' Mission economy. Amounts are whole lunar dollars.
+CONST LARGE_FARE_BONUS=30
+CONST CARGO_FARE=12
+CONST RIDER_FARE=18
+CONST CARGO_TIP=6
+CONST RIDER_TIP=10
+CONST SMOOTH_BONUS=4
+CONST TIP_RATE=180
+CONST MAN_FRAME_0=99
+CONST MAN_FRAME_1=100
+CONST CARGO_FRAME_0=102
+CONST CARGO_FRAME_1=103
+CONST RECEIPT_TICKS=24
+CONST PAY_RATE=2
+CONST CASH_LIMIT=9999
+CONST OXYGEN_RATE=120
+CONST FUEL_COST=4
+CONST OXYGEN_COST=4
+CONST SHIP_COST=30
+CONST TICKET_COST=250
+CONST RESUPPLY_AMOUNT=25
+CONST RESERVE_FUEL=10
+CONST DELIVERY_POINTS=100
+
+BYTE CURRENT_PAD=NO_PAD
+BYTE TARGET_PAD=NO_PAD
+BYTE PICKUP_PAD=NO_PAD
+BYTE PAD_ID=0,PAD_TEXT_X=0,COUNT_X=0
+BYTE NAME_INDEX,NAME_COUNT
+BYTE STATUS_ID,HUD_VALUE,HUD_X
+WORD STATUS_OFFSET,NUMBER_VALUE
+BYTE NUMBER_X,NUMBER_Y,NUMBER_WIDTH
+BYTE JOB_KIND=CARGO,JOB_STAGE=SEEKING,JOB_COUNT=1
+BYTE MARKER_ACTIVE=0,MARKER_COL=0,MARKER_ROW=0
+DIM MARKER_OLD(3) BYTE
+BYTE MARKER_GLYPH=0,WAVE_PULSE=0
+BYTE MARKER_INDEX=0,MARKER_MODE=0,MARKER_BUSY=0
+ENUM MARKER_PLACE,MARKER_WAVE,MARKER_CLEAR,MARKER_REFRESH
+BYTE FARE=0,TIP=0,TIP_CLOCK=0,PAY_WAIT=0,PAY_CLOCK=0,LIVE_TIP=0
+BYTE SHOP_OPEN=0,SHOP_READY=0,SHOP_ITEM=0
+BYTE OXYGEN=100,LASTOXYGEN=255,OXYGEN_CLOCK=0
+WORD CASH=0,LASTCASH=65535,LASTSCORE=65535,OLD_SCORE
+BYTE PRICE=0
+WORD POINTS=0
+
+' 1 stores raw 8x8 frames (less RAM, more shift work per draw).
+' Set to 0 for the fast preshifted renderer when RAM permits.
+CONST FB_8_RAW_SHIFT=1
+CONST FUEL_RATE=5
+CONST START_SHIPS=2
+CONST MAX_SHIPS=6
+CONST SHIP_ICON=75
+CONST EMPTY_ICON=0 
+BYTE SHIPS=START_SHIPS
+BYTE FUEL=100,LASTFUEL=255,FUEL_CLOCK=0
+WORD SCORE=0,RUNS=0,BASE_SCORE=0,CASH_BONUS=0
+
+' High scores survive in-game restarts, not power-off.
+' 8 WORD scores in descending order and 8 zero-terminated names.
+' HI_ORDER contains byte offsets 0,16,...112 into HI_NAME.
+' A name record has up to 15 letters/spaces plus its zero terminator.
+CONST HI_MAX=8
+CONST MENU_KEY_TOGGLE=31
+CONST MENU_SKSTAT=53775
+CONST MENU_KEY_NONE=255
+CONST MENU_CONSOL=53279
+CONST MENU_CH=764
+CONST MENU_SCORES_OFFSET=299
+CONST MENU_CONTROLS_OFFSET=377
+CONST MENU_SUMMARY_OFFSET=452
+BYTE MUSIC_ON=1,TITLE_VIEW=0,END_REASON=0
+BYTE MENU_KEY,MENU_BUTTONS,MENU_READY=0,MUSIC_LOCK=0
+BYTE MENU_GLYPH,MENU_ROW,MENU_DIGIT
+WORD MENU_IDX
+WORD MENU_BASE,MENU_PTR,MENU_SCORE,MENU_PLACE
+BYTE FX_HOLD=0,FX_ID=0
+DATA FX_FREQ() BYTE = 55,42,42,24
+' Packed POKEY AUDC4 values: distortion high nibble, volume low nibble.
+DATA FX_CTRL() BYTE = 132,170,142,170
+' 1..127: put screen glyph; 129..255: skip 1..127 cells; zero ends a page.
+DATA MENU_DATA() BYTE = 217,39,39,39,39,129,50,50,50,50,131,33,33,33,130,54,131,54,145,39,133,50,131,50,129,33,131,33,129,54,131,54,145,39,133,50,131,50,129,33,131,33,129,54,131,54,145,39,129,39,39,39,129,50,50,50,50,130,33,33,33,33,33,129,54,131,54,145,39,131,39,129,50,129,50,131,33,131,33,129,54,131,54,145,39,131,39,129,50,130,50,130,33,131,33,130,54,129,54,147,39,39,39,39,129,50,131,50,129,33,131,33,131,54,221,40,131,40,130,47,47,47,130,48,48,48,48,130,48,48,48,48,130,37,37,37,37,37,129,50,50,50,50,134,40,131,40,129,47,131,47,129,48,131,48,129,48,131,48,129,37,133,50,131,50,133,40,131,40,129,47,131,47,129,48,131,48,129,48,131,48,129,37,133,50,131,50,133,40,40,40,40,40,129,47,131,47,129,48,48,48,48,130,48,48,48,48,130,37,37,37,37,130,50,50,50,50,134,40,131,40,129,47,131,47,129,48,133,48,133,37,133,50,129,50,135,40,131,40,129,47,131,47,129,48,133,48,133,37,133,50,130,50,134,40,131,40,130,47,47,47,130,48,133,48,133,37,37,37,37,37,129,50,131,50,180,51,43,53,44,44,52,41,48,129,51,52,53,36,41,47,51,129,35,18,16,18,23,0,137,39,50,33,54,40,47,48,48,37,50,129,40,41,39,40,129,51,35,47,50,37,51,221,50,33,46,43,131,48,41,44,47,52,141,51,35,47,50,37,255,255,255,255,198,51,43,53,44,44,52,41,48,129,51,52,53,36,41,47,51,153,35,47,48,57,50,41,39,40,52,129,18,16,18,23,0,168,255,255,255,255,255,255,167,51,52,33,50,52,15,38,41,50,37,129,48,44,33,57,131,47,48,52,41,47,46,129,51,35,47,50,37,51,15,52,41,52,44,37,180,17,129,52,47,39,39,44,37,129,45,53,51,41,35,26,0,0,181,37,33,50,52,40,129,52,41,35,43,37,52,1,0,255,255,255,255,182,50,53,46,51,26,135,35,33,51,40,26,4,150,51,35,47,50,37,26,134,34,47,46,53,51,26,150,38,41,46,33,44,129,51,35,47,50,37,26,0
+DATA MUSIC_MID() BYTE = 38,46
+DATA MUSIC_LAST() BYTE = 38,0
+DATA MENU_END_OFFSETS() WORD = 436,437
+DATA MENU_POW10() WORD = 10000,1000,100,10,1
+CONST HI_NAME_MAX=15
+CONST HS_ENTER=12
+CONST HS_BACKSPACE=52
+DATA HI_SCORE() WORD = 500,400,300,200,150,100,60,20
+' Names are 16 screen-code bytes per slot, ranks sorted by HI_ORDER.
+DIM HI_NAME(127) BYTE
+' Two possible distinct four-letter pilot names for each starter rank.
+DATA HI_SEED_OFFSETS() BYTE = 0,8,16,24,32,40,48,56
+DATA HI_SEED_NAMES() BYTE = 46,47,54,33,54,37,39,33,33,56,37,44,50,47,47,43,45,41,50,33,42,53,46,47,47,50,41,46,44,57,50,33,50,40,37,33,43,41,50,33,33,50,39,47,46,33,51,40,44,53,46,33,43,33,46,37,58,33,46,37,50,37,37,36
+DATA HI_ORDER() BYTE = 0,16,32,48,64,80,96,112
+BYTE HS_FREE
+BYTE HI_COUNT=0,HS_POS=0,HS_I=0,HS_K=0
+BYTE HS_PREV=0
+BYTE HS_FROM=0,HS_TO=0,HS_LEN=0,HS_SCAN=0,HS_CHAR=0,HS_X=0
+ 
+BYTE LAUNCH_READY=0
+BYTE ANGLE=0,JOY=15
+BYTE FIRE=1,CLOCK=0,THRUSTCLOCK=0
+BYTE FLIGHT_CLOCK=0,TURN_CLOCK=0,STATE=LANDED
+BYTE TURN_INPUT=0
+BYTE SPINSTEP=1,SPINCOUNT=0
+BYTE HOLD=0,TOP_RIGHT=0,FOOT_LEFT=0
+BYTE FOOT_RIGHT=0,TOP_LEFT=0
+BYTE CONTACT=0
+BYTE EXHAUST_CLOCK=0,PARTICLE_INDEX=1
+BYTE PARTICLE_BASE=0,NOZZLE=0,EMIT_INDEX=1
+BYTE PORT_ID=0
+BYTE PARTICLE_CLOCK=0,PARTICLE_RATE=3
+WORD P_X
+BYTE P_Y,P_LIFE,RAND_BYTE
+DIM SPX(8) WORD
+DIM SPY(8) BYTE
+DIM SPDX(8) WORD
+DIM SPDY(8) BYTE
+DIM SPLIFE(8) BYTE
+WORD FX=START_X << 4
+WORD FY=START_Y << 4
+WORD PAD_DELTA
+WORD PROBE_X
+BYTE PROBE_Y
+WORD RIGHT_X
+BYTE BOTTOM_Y
+WORD DRAW_X
+WORD X=START_X
+BYTE Y=START_Y
+BYTE VX=VNEUTRAL,VY=VNEUTRAL,AX=0
+BYTE AY=0
+
+' Pads in the order GREEN, RED, YELLOW, BLUE.
+' Each range covers the two painted landing cells. Change for a new map.
+' Green (33..34,17); Red (9..10,22); Yellow (28..29,8); Blue (6..7,18).
+ENUM MSG_SHIP_LOST,MSG_PICKUP_CRATES,MSG_PICKUP_RIDERS,MSG_HAUL_CRATES,MSG_HAUL_RIDERS,MSG_RECEIPT,MSG_SHOP_FUEL,MSG_SHOP_OXYGEN,MSG_SHOP_SHIP,MSG_SHOP_TICKET,MSG_BLUE_ONLY,MSG_AT_MAXIMUM,MSG_EMERGENCY_FUEL,MSG_NOT_ENOUGH,MSG_PURCHASED,MSG_HIGH_NAME
+' Fixed status rows, 25 raw screen-code bytes each, in enum order.
+' MSG_SHIP_LOST: SHIP LOST - JOB CANCELLED
+' MSG_PICKUP_CRATES: PICKUP 0 CRATES AT
+' MSG_PICKUP_RIDERS: PICKUP 0 RIDERS AT
+' MSG_HAUL_CRATES: 0 CRATES TO       TIP$00
+' MSG_HAUL_RIDERS: 0 RIDERS TO       TIP$00
+' MSG_RECEIPT: FARE $00 +TIP $00
+' MSG_SHOP_FUEL: FUEL +25  $000 UP BUY
+' MSG_SHOP_OXYGEN: OXYGEN +25$000 UP BUY
+' MSG_SHOP_SHIP: EXTRA SHIP$000 UP BUY
+' MSG_SHOP_TICKET: EARTH TRIP$000 UP BUY
+' MSG_BLUE_ONLY: TICKET AT BLUE PAD ONLY
+' MSG_AT_MAXIMUM: ALREADY AT MAXIMUM
+' MSG_EMERGENCY_FUEL: EMERGENCY FUEL +10
+' MSG_NOT_ENOUGH: NOT ENOUGH CASH
+' MSG_PURCHASED: PURCHASED - UP AGAIN
+' MSG_HIGH_NAME: NAME A-Z:
+DATA STATUS_OFFSETS() WORD = 0,26,45,64,89,114,132,154,176,198,220,244,263,282,298,319
+DATA STATUS_TEXT() BYTE = 51,40,41,48,0,44,47,51,52,0,13,0,42,47,34,0,35,33,46,35,37,44,44,37,36,255,48,41,35,43,53,48,0,16,0,35,50,33,52,37,51,0,33,52,255,48,41,35,43,53,48,0,16,0,50,41,36,37,50,51,0,33,52,255,16,0,35,50,33,52,37,51,0,52,47,0,0,0,0,0,0,0,52,41,48,4,16,16,255,16,0,50,41,36,37,50,51,0,52,47,0,0,0,0,0,0,0,52,41,48,4,16,16,255,38,33,50,37,0,4,16,16,0,11,52,41,48,0,4,16,16,255,38,53,37,44,0,11,18,21,0,0,4,16,16,16,0,53,48,0,34,53,57,255,47,56,57,39,37,46,0,11,18,21,4,16,16,16,0,53,48,0,34,53,57,255,37,56,52,50,33,0,51,40,41,48,4,16,16,16,0,53,48,0,34,53,57,255,37,33,50,52,40,0,52,50,41,48,4,16,16,16,0,53,48,0,34,53,57,255,52,41,35,43,37,52,0,33,52,0,34,44,53,37,0,48,33,36,0,47,46,44,57,255,33,44,50,37,33,36,57,0,33,52,0,45,33,56,41,45,53,45,255,37,45,37,50,39,37,46,35,57,0,38,53,37,44,0,11,17,16,255,46,47,52,0,37,46,47,53,39,40,0,35,33,51,40,255,48,53,50,35,40,33,51,37,36,0,13,0,53,48,0,33,39,33,41,46,255,46,33,45,37,0,33,13,58,26,255
+' Minimum left X of an 8-pixel ship with 4 pixels on each pad.
+' The permitted unsigned distance from each minimum is 0..16 pixels.
+DATA PAD_MIN_X() WORD = 260,68,220,44
+DATA PAD_LAND_Y() BYTE = 128,168,56,136
+DATA PAD_RIGHT() BYTE = 34,10,29,7
+' Pickup marker row is one above the physical landing pad.
+DATA PICKUP_ROWS() BYTE = 16,21,7,17
+' Raw screen codes, 8 bytes per color name.
+DATA PAD_NAME_OFFSET() BYTE = 0,8,16,24
+DATA PAD_NAMES() BYTE = 39,50,37,37,46,0,0,0,50,37,36,0,0,0,0,0,57,37,44,44,47,55,0,0,34,44,53,37,0,0,0,0
+DATA JOB_FARES() BYTE = 0,CARGO_FARE,RIDER_FARE
+DATA JOB_TIPS() BYTE = 0,CARGO_TIP,RIDER_TIP
+DATA SHOP_PRICE() BYTE = FUEL_COST,OXYGEN_COST,SHIP_COST,TICKET_COST
+' Atari base scan-code to ASCII uppercase (0 = ignore).
+' WaitKey returns CH; mask off Shift/Ctrl before lookup.
+DATA HS_KEYMAP() BYTE = 76,74,0,0,0,75,0,0,79,0,80,85,0,73,0,0,86,0,67,0,0,66,88,90,0,0,0,0,0,0,0,0,0,32,0,78,0,77,0,0,82,0,69,89,0,84,87,81,0,0,0,0,0,0,0,0,70,72,68,0,0,71,83,65
+
+' Signed increments stored as wrapping bytes (255 means -1).
+DATA TURN_INPUTS() BYTE = 0,0,0,0,4,4,4,4,8,8,8,8,12,12,12,12
+DATA THX() BYTE = 0,1,2,3,3,3,2,1,0,255,254,253,253,253,254,255
+DATA THY() BYTE = 253,253,254,255,0,1,2,3,3,3,2,1,0,255,254,253
+
+' Steps 0..15 are full speed, 16..31 capped at one pixel.
+' X is a wrapping WORD (65535 means -1), Y a wrapping BYTE.
+DATA EXHAUST_LIVES() BYTE = EXHAUST_LIFE,EXHAUST_LIFE-1,EXHAUST_LIFE-2,EXHAUST_LIFE-3
+DATA BURST_LIVES() BYTE = CRASH_BURST_LIFE-0,CRASH_BURST_LIFE-1,CRASH_BURST_LIFE-2,CRASH_BURST_LIFE-3,CRASH_BURST_LIFE-4,CRASH_BURST_LIFE-5,CRASH_BURST_LIFE-6,CRASH_BURST_LIFE-7
+DATA PXSTEP() WORD = 2,2,1,1,0,65535,65535,65534,65534,65534,65535,65535,0,1,1,2,1,1,1,1,0,65535,65535,65535,65535,65535,65535,65535,0,1,1,1
+DATA PYSTEP() BYTE = 0,1,1,2,2,2,1,1,0,255,255,254,254,254,255,255,0,1,1,1,1,1,1,1,0,255,255,255,255,255,255,255
+
+' 8x8 ship, local exhaust ports at (1,8) and (6,8) when upright.
+' Pre-rotated left and right port coordinates, biased by 2.
+DATA PORTX() BYTE = 3,1,1,0,1,2,4,6,8,10,10,11,10,9,7,5,8,6,4,2,1,0,1,1,3,5,7,9,10,11,10,10
+DATA PORTY() BYTE = 10,9,7,5,3,1,1,0,1,2,4,6,8,10,10,11,10,11,10,10,8,6,4,2,1,0,1,1,3,5,7,9
+
+@SeedHighScores
+SelectSong 4
+@ApplyMusic
+@TitleMenu
+@StartGame
+' Main game update. Keep this order: controls, flight, takeoff,
+' particles, HUD, then publish the completed display frame.
+DO
+  JOY=STICK(0)
+  FIRE=STRIG(0)
+  @UpdateResources
+
+  IF STATE=FLYING
+    IF OXYGEN=0
+      @BeginTumble
+    ELSE
+      @FlyShip
+    ENDIF
+  ELSE
+    @UpdateShipState
+  ENDIF
+
+  @UpdateMission
+  @UpdatePickupMarker
+  @CheckShop
+  IF SHOP_OPEN=0 AND JOB_STAGE<>PAYING THEN @CheckTakeoff
+  @UpdateParticles
+  @UpdateHUD
+  @UpdateSFX
+  @PublishFrame
+LOOP
+END
+
+PROC StartGame
+  ScreenHide
+  DrawMap 0
+  DrawPMG
+  HidePMG 0
+  HidePMG 1
+  HidePMG 2
+  HidePMG 3
+  SpriteInit 9
+  Sprite 0,4,START_X,START_Y,0
+  ' Reserve HUD literals and animated glyphs before first displayed frame.
+  HudText 2,2,"ABCDEFGHIJKLMNOPQRSTUVWXY"
+  HudText 2,2,"Zcdfg+-!$:"
+  @NewGame
+  @PublishFrame
+  ScreenShow
+  ShowPMG 0
+  ShowPMG 1
+  ShowPMG 2
+  ShowPMG 3
+ENDPROC
+
+PROC UpdateResources
+  IF FUEL=0 THEN FIRE=1
+  IF STATE=FLYING AND FIRE=0
+    INC FUEL_CLOCK
+    IF FUEL_CLOCK>=FUEL_RATE
+      FUEL_CLOCK=0
+      DEC FUEL
+      IF FUEL=0 THEN FIRE=1
+    ENDIF
+  ENDIF
+  IF STATE=FLYING AND OXYGEN>0
+    INC OXYGEN_CLOCK
+    IF OXYGEN_CLOCK>=OXYGEN_RATE
+      OXYGEN_CLOCK=0
+      DEC OXYGEN
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC FlyShip
+  ' Rotation repeats at a controlled rate, not every rendered frame.
+  TURN_INPUT=TURN_INPUTS(JOY)
+  IF TURN_INPUT=12
+    TURN_CLOCK=TURN_UPDATE_FRAMES
+  ELSE
+    INC TURN_CLOCK
+    IF TURN_CLOCK>=TURN_UPDATE_FRAMES
+      TURN_CLOCK=0
+      IF TURN_INPUT=8 THEN DEC ANGLE
+      IF TURN_INPUT=4 THEN INC ANGLE
+      IF ANGLE=255 THEN ANGLE=15
+      IF ANGLE=16 THEN ANGLE=0
+      SpriteFrame 0,ANGLE
+    ENDIF
+  ENDIF
+
+  ' Gate acceleration only. Position updates every loop.
+  INC FLIGHT_CLOCK
+  IF FLIGHT_CLOCK>=FLIGHT_UPDATE_FRAMES
+    FLIGHT_CLOCK=0
+    INC CLOCK
+    IF CLOCK>=GRAVITY_RATE
+      CLOCK=0
+      IF VY<MAXV THEN INC VY
+    ENDIF
+    IF FIRE=0
+      INC THRUSTCLOCK
+      IF THRUSTCLOCK>=THRUST_RATE
+        THRUSTCLOCK=0
+        AX=VX+THX(ANGLE)
+        AY=VY+THY(ANGLE)
+        IF AX>=MINV+1 AND AX<MAXV THEN VX=AX
+        IF AY>=MINV+1 AND AY<MAXV THEN VY=AY
+      ENDIF
+    ELSE
+      THRUSTCLOCK=0
+    ENDIF
+  ENDIF
+
+  ' Fixed-point coordinates; the largest negative step is 44.
+  FX=FX+VX
+  FX=FX-VNEUTRAL
+  FY=FY+VY
+  FY=FY-VNEUTRAL
+  ' Horizontal limits: 4 and 304 pixels.
+  IF FX<64 THEN FX=64
+  IF FX>4864 THEN FX=4864
+  IF FY<=MIN_FY
+    FY=MIN_FY
+    IF VY<VNEUTRAL THEN VY=VNEUTRAL
+    IF FIRE=1 THEN VY=VNEUTRAL+CEILING_FALL_SPEED
+  ENDIF
+  X=FX >> 4
+  Y=FY >> 4
+
+  ' Sample the painted collision layer under both top corners and both feet.
+  RIGHT_X=X
+  RIGHT_X=RIGHT_X+7
+  BOTTOM_Y=Y
+  BOTTOM_Y=BOTTOM_Y+7
+  PROBE_X=X
+  PROBE_Y=Y
+  @Probe
+  TOP_LEFT=SB_RESULT
+  PROBE_X=RIGHT_X
+  @Probe
+  TOP_RIGHT=SB_RESULT
+  PROBE_Y=BOTTOM_Y
+  @Probe
+  FOOT_RIGHT=SB_RESULT
+  PROBE_X=X
+  @Probe
+  FOOT_LEFT=SB_RESULT
+  CONTACT=0
+  IF TOP_LEFT<>0 OR TOP_RIGHT<>0 OR FOOT_LEFT<>0 OR FOOT_RIGHT<>0 THEN CONTACT=1
+  ' Ship starts flush with pad: collision is active on every flight update.
+  IF CONTACT<>0
+    STATE=TUMBLING
+    ' On an 8-pixel hull, at least 4 pixels must overlap a pad.
+    ' Both top corners must be clear, and neither foot may touch a hazard.
+    IF TOP_LEFT=0 AND TOP_RIGHT=0 AND (FOOT_LEFT=0 OR FOOT_LEFT=3) AND (FOOT_RIGHT=0 OR FOOT_RIGHT=3)
+      AX=X & 7
+      IF (FOOT_LEFT=3 AND AX<=4) OR (FOOT_RIGHT=3 AND AX>=4)
+        IF ANGLE=0
+          IF VX>=59 AND VX<=69 AND VY>=55 AND VY<=69 THEN STATE=LANDED
+        ENDIF
+      ENDIF
+    ENDIF
+  ENDIF
+  ' Bottom-of-screen safety; not a substitute for painted collision cells.
+  IF Y>=LAND_Y AND STATE=FLYING THEN STATE=TUMBLING
+  IF STATE<>FLYING THEN HOLD=0
+  ' Align ship with the platform after successful landing.
+  IF STATE=LANDED
+    LAUNCH_READY=0
+    Y=BOTTOM_Y & 248
+    Y=Y-8
+    FY=Y << 4
+    FX=X << 4
+    @OnLanding
+    VX=VNEUTRAL
+    VY=VNEUTRAL
+  ENDIF
+  @DrawShipPosition
+  IF STATE=TUMBLING THEN @BeginTumble
+ENDPROC
+
+PROC Probe
+  TileCollisionAt PROBE_X,PROBE_Y
+ENDPROC
+
+PROC BeginTumble
+  STATE=TUMBLING
+  HOLD=0
+  SPINCOUNT=0
+  SPINSTEP=1
+  IF VX<VNEUTRAL THEN SPINSTEP=15
+  IF VX=VNEUTRAL AND ANGLE>=8 THEN SPINSTEP=15
+ENDPROC
+
+PROC UpdateShipState
+  INC HOLD
+  IF STATE=TUMBLING
+    IF SPINCOUNT=2 AND HOLD=1
+      STATE=CRASHED
+      HOLD=0
+      @ClearPickupMarker
+      STATUS_ID=MSG_SHIP_LOST
+      @DrawStatus
+      HideSprite 0
+      FX_ID=2
+      FX_HOLD=20
+      IF SHIPS>0 THEN DEC SHIPS
+      @DrawShips
+      PARTICLE_INDEX=1
+      DO
+        @BurstSpark
+        INC PARTICLE_INDEX
+      LOOP UNTIL PARTICLE_INDEX=9
+    ENDIF
+    IF HOLD=1
+      ANGLE=ANGLE+SPINSTEP
+      ANGLE=ANGLE & 15
+      SpriteFrame 0,ANGLE
+      INC SPINCOUNT
+    ENDIF
+    IF HOLD>=TUMBLE_TICKS THEN HOLD=0
+  ENDIF
+  IF STATE=CRASHED AND HOLD>CRASH_RESPAWN_DELAY
+    IF SHIPS=0
+      END_REASON=1
+      @EndGame
+    ELSE
+      @RespawnShip
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC PublishFrame
+  FontSplitTick
+  UpdateSprites
+ENDPROC
+
+PROC EndGame
+  @SilenceSFX
+  @PublishFrame
+  @FinalScore
+  @RecordHighScore
+  @ClearPickupMarker
+  FX_HOLD=0
+  SpriteShutdown
+  DisableDLI
+  DisablePMG
+  TITLE_VIEW=1
+  @TitleMenu
+  @StartGame
+ENDPROC
+
+PROC NewGame
+  SHIPS=START_SHIPS
+  SCORE=0
+  RUNS=0
+  BASE_SCORE=0
+  CASH_BONUS=0
+  CASH=0
+  MARKER_ACTIVE=0
+  @RespawnShip
+ENDPROC
+
+PROC RespawnShip
+  X=START_X
+  Y=START_Y
+  FX=START_X << 4
+  FY=START_Y << 4
+  VX=VNEUTRAL
+  VY=VNEUTRAL
+  ANGLE=0
+  SpriteFrame 0,ANGLE
+  STATE=LANDED
+  LAUNCH_READY=0
+  FUEL=100
+  FUEL_CLOCK=0
+  CLOCK=0
+  THRUSTCLOCK=0
+  FLIGHT_CLOCK=0
+  TURN_CLOCK=TURN_UPDATE_FRAMES
+  PARTICLE_INDEX=1
+  DO
+    SPLIFE(PARTICLE_INDEX)=0
+    INC PARTICLE_INDEX
+  LOOP UNTIL PARTICLE_INDEX=9
+  @HideAllParticles
+  EMIT_INDEX=1
+  PARTICLE_CLOCK=0
+  @DrawShipPosition
+  ShowSprite 0
+  FIRE=STRIG(0)
+  OXYGEN=100
+  OXYGEN_CLOCK=0
+  SHOP_OPEN=0
+  SHOP_READY=0
+  @FindPad
+  @NewJob
+  @ResetHUD
+ENDPROC
+
+PROC CheckTakeoff
+  ' Require trigger release before takeoff.
+  IF STATE=LANDED
+    HOLD=0
+    IF STRIG(0)=1 THEN LAUNCH_READY=1
+    IF FIRE=0 AND LAUNCH_READY=1 AND FUEL>0
+      LAUNCH_READY=0
+      STATE=FLYING
+      CURRENT_PAD=NO_PAD
+      SHOP_READY=0
+      VX=VNEUTRAL
+      VY=VNEUTRAL-6
+      CLOCK=0
+      THRUSTCLOCK=0
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC UpdateParticles
+  PARTICLE_RATE=EXHAUST_MOVE_INTERVAL
+  IF STATE=CRASHED THEN PARTICLE_RATE=CRASH_MOVE_INTERVAL
+  INC PARTICLE_CLOCK
+  IF PARTICLE_CLOCK>=PARTICLE_RATE THEN PARTICLE_CLOCK=0
+
+  PARTICLE_INDEX=1
+  DO
+    IF SPLIFE(PARTICLE_INDEX)>0
+      SPLIFE(PARTICLE_INDEX)=SPLIFE(PARTICLE_INDEX)-1
+      P_LIFE=SPLIFE(PARTICLE_INDEX)
+      IF P_LIFE>0 AND PARTICLE_CLOCK=0
+        SPX(PARTICLE_INDEX)=SPX(PARTICLE_INDEX)+SPDX(PARTICLE_INDEX)
+        SPY(PARTICLE_INDEX)=SPY(PARTICLE_INDEX)+SPDY(PARTICLE_INDEX)
+        P_X=SPX(PARTICLE_INDEX)
+        P_Y=SPY(PARTICLE_INDEX)
+        IF P_X<2 OR P_X>310 THEN P_LIFE=0
+        RAND_BYTE=P_Y
+        RAND_BYTE=RAND_BYTE-33
+        IF RAND_BYTE>150 THEN P_LIFE=0
+        IF P_LIFE>0
+          MoveSprite PARTICLE_INDEX,P_X,P_Y
+        ELSE
+          SPLIFE(PARTICLE_INDEX)=0
+        ENDIF
+      ENDIF
+      IF P_LIFE=0 THEN HideSprite PARTICLE_INDEX
+    ENDIF
+    INC PARTICLE_INDEX
+  LOOP UNTIL PARTICLE_INDEX=9
+
+  ' Only scan for replacement sparks during the active burst.
+  IF STATE=CRASHED AND HOLD<CRASH_EMIT_UNTIL
+    PARTICLE_INDEX=1
+    DO
+      IF SPLIFE(PARTICLE_INDEX)=0 THEN @BurstSpark
+      INC PARTICLE_INDEX
+    LOOP UNTIL PARTICLE_INDEX=9
+  ENDIF
+
+  ' Emit equal pairs. Four pairs fit in the existing eight slots.
+  IF STATE=FLYING AND FIRE=0
+    IF EXHAUST_CLOCK=0
+      ' Particle vectors start at right. Frame 0 exhaust points down.
+      PARTICLE_BASE=ANGLE
+      PARTICLE_BASE=PARTICLE_BASE+4
+      IF PARTICLE_BASE>=16 THEN PARTICLE_BASE=PARTICLE_BASE-16
+      PORT_ID=ANGLE
+      NOZZLE=1
+      DO
+        P_X=X+PORTX(PORT_ID)
+        P_X=P_X-2
+        P_Y=PORTY(PORT_ID)
+        P_Y=P_Y-2
+        P_Y=P_Y+Y
+        RAND_BYTE=P_Y
+        RAND_BYTE=RAND_BYTE-32
+        IF RAND_BYTE<=151
+          PARTICLE_INDEX=EMIT_INDEX
+          AX=RAND(4)
+          P_LIFE=EXHAUST_LIVES(AX)
+          @LaunchParticle
+        ELSE
+          SPLIFE(EMIT_INDEX)=0
+          HideSprite EMIT_INDEX
+        ENDIF
+        PORT_ID=PORT_ID+16
+        INC EMIT_INDEX
+        INC NOZZLE
+      LOOP UNTIL NOZZLE=3
+      IF EMIT_INDEX>PARTICLE_COUNT THEN EMIT_INDEX=1
+    ENDIF
+    INC EXHAUST_CLOCK
+    IF EXHAUST_CLOCK>=EXHAUST_INTERVAL THEN EXHAUST_CLOCK=0
+  ELSE
+    EXHAUST_CLOCK=0
+  ENDIF
+ENDPROC
+
+PROC UpdateHUD
+  IF FUEL<>LASTFUEL
+    HudBar 32,0,FUEL,100,6,59,60
+    LASTFUEL=FUEL
+  ENDIF
+  IF CASH<>LASTCASH
+    NUMBER_X=7
+    NUMBER_Y=1
+    NUMBER_VALUE=CASH
+    NUMBER_WIDTH=4
+    @PutNumber
+    LASTCASH=CASH
+  ENDIF
+  IF SCORE<>LASTSCORE
+    NUMBER_X=9
+    NUMBER_Y=0
+    NUMBER_VALUE=SCORE
+    NUMBER_WIDTH=5
+    @PutNumber
+    LASTSCORE=SCORE
+  ENDIF
+  IF OXYGEN<>LASTOXYGEN
+    NUMBER_X=32
+    NUMBER_Y=1
+    NUMBER_VALUE=OXYGEN
+    NUMBER_WIDTH=3
+    @PutNumber
+    LASTOXYGEN=OXYGEN
+  ENDIF
+ENDPROC
+
+PROC ResetHUD
+  ' Fixed labels first. Force the same four number/gauge writers used per frame.
+  HudText 2,0,"SCORE:0"
+  HudText 2,1,"CASH$"
+  HudChar 30,1,76
+  HudText 31,1,":"
+  @DrawShips
+  LASTFUEL=255
+  LASTCASH=65535
+  LASTSCORE=SCORE
+  LASTSCORE=LASTSCORE-1
+  LASTOXYGEN=255
+  @UpdateHUD
+  @DrawMission
+ENDPROC
+
+PROC DrawShips
+  HudBar 16,0,SHIPS,MAX_SHIPS,MAX_SHIPS,SHIP_ICON,EMPTY_ICON
+ENDPROC
+
+PROC DrawFareNumber
+  HUD_X=8
+  HUD_VALUE=FARE
+  @DrawMoney
+ENDPROC
+
+PROC DrawTipNumber
+  HUD_X=17
+  HUD_VALUE=TIP
+  @DrawMoney
+ENDPROC
+
+PROC PutNumber
+  HudNumber NUMBER_X,NUMBER_Y,NUMBER_VALUE,NUMBER_WIDTH
+ENDPROC
+
+PROC DrawMoney
+  NUMBER_X=HUD_X
+  NUMBER_VALUE=HUD_VALUE
+  NUMBER_WIDTH=2
+  @PutStatusNumber
+ENDPROC
+
+PROC PutStatusNumber
+  NUMBER_Y=2
+  @PutNumber
+ENDPROC
+
+PROC TotalTip
+  ' JOB_COUNT is always 1..4. Repeated addition avoids the general multiplier.
+  LIVE_TIP=0
+  AX=JOB_COUNT
+  DO
+    LIVE_TIP=LIVE_TIP+TIP
+    DEC AX
+  LOOP UNTIL AX=0
+ENDPROC
+
+PROC DrawLiveTip
+  @TotalTip
+  HUD_X=24
+  HUD_VALUE=LIVE_TIP
+  @DrawMoney
+ENDPROC
+
+' ----- Missions and landing zones -----
+
+PROC FindPad
+  CURRENT_PAD=NO_PAD
+  PAD_ID=0
+  DO
+    AY=PAD_LAND_Y(PAD_ID)
+    IF Y=AY
+      PAD_DELTA=X-PAD_MIN_X(PAD_ID)
+      IF PAD_DELTA<=16 THEN CURRENT_PAD=PAD_ID
+    ENDIF
+    INC PAD_ID
+  LOOP UNTIL PAD_ID=4
+ENDPROC
+
+PROC NewJob
+  @ClearPickupMarker
+  JOB_KIND=RAND(2)
+  INC JOB_KIND
+  PICKUP_PAD=RAND(4)
+  IF PICKUP_PAD=CURRENT_PAD
+    INC PICKUP_PAD
+    IF PICKUP_PAD=4 THEN PICKUP_PAD=0
+  ENDIF
+  TARGET_PAD=RAND(4)
+  IF TARGET_PAD=PICKUP_PAD
+    INC TARGET_PAD
+    IF TARGET_PAD=4 THEN TARGET_PAD=0
+  ENDIF
+  JOB_STAGE=SEEKING
+  FARE=JOB_FARES(JOB_KIND)
+  IF JOB_KIND=PASSENGER
+    JOB_COUNT=RAND(2)
+  ELSE
+    JOB_COUNT=RAND(4)
+  ENDIF
+  INC JOB_COUNT
+  IF JOB_COUNT>1 THEN FARE=FARE+LARGE_FARE_BONUS
+  TIP=0
+  TIP_CLOCK=0
+  PAY_WAIT=0
+  PAY_CLOCK=0
+  SHOP_OPEN=0
+  SHOP_READY=0
+  @PlacePickupMarker
+ENDPROC
+
+PROC PlacePickupMarker
+  MARKER_ACTIVE=1
+  MARKER_GLYPH=MAN_FRAME_0
+  MARKER_MODE=MARKER_PLACE
+  @WritePickupMarkers
+ENDPROC
+
+PROC WritePickupMarkers
+  ' Right then left on the bottom row, then right/left on the upper row.
+  ' Four saved map tiles are sufficient. No additional artwork or sprites.
+  MARKER_COL=PAD_RIGHT(PICKUP_PAD)
+  MARKER_ROW=PICKUP_ROWS(PICKUP_PAD)
+  MARKER_BUSY=0
+  MARKER_INDEX=0
+  DO
+    IF MARKER_MODE=MARKER_PLACE
+      MARKER_OLD(MARKER_INDEX)=MapGet(MARKER_COL,MARKER_ROW)
+      IF JOB_KIND=CARGO
+        MARKER_GLYPH=RAND(2)
+        MARKER_GLYPH=MARKER_GLYPH+CARGO_FRAME_0
+      ENDIF
+    ENDIF
+    IF MARKER_MODE=MARKER_CLEAR THEN MARKER_GLYPH=MARKER_OLD(MARKER_INDEX)
+    IF MARKER_MODE<>MARKER_REFRESH
+      MapSet MARKER_COL,MARKER_ROW,MARKER_GLYPH
+    ENDIF
+    MapRefresh MARKER_COL,MARKER_ROW
+    IF SB_RESULT<>0 THEN MARKER_BUSY=1
+    INC MARKER_INDEX
+    IF MARKER_INDEX>=JOB_COUNT THEN EXIT
+    RAND_BYTE=MARKER_INDEX & 1
+    IF RAND_BYTE=1
+      DEC MARKER_COL
+    ELSE
+      INC MARKER_COL
+      DEC MARKER_ROW
+    ENDIF
+  LOOP
+ENDPROC
+
+PROC UpdatePickupMarker
+  WAVE_PULSE=TIMER(0.2)
+  IF MARKER_ACTIVE=1 AND JOB_KIND=PASSENGER
+    IF WAVE_PULSE=1
+      IF MARKER_GLYPH=MAN_FRAME_0
+        MARKER_GLYPH=MAN_FRAME_1
+      ELSE
+        MARKER_GLYPH=MAN_FRAME_0
+      ENDIF
+      MARKER_MODE=MARKER_WAVE
+      @WritePickupMarkers
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC ClearPickupMarker
+  IF MARKER_ACTIVE=1
+    MARKER_MODE=MARKER_CLEAR
+    @WritePickupMarkers
+    MARKER_ACTIVE=0
+  ENDIF
+ENDPROC
+
+PROC CollectPickupMarker
+  IF MARKER_ACTIVE=1
+    @ClearPickupMarker
+    IF MARKER_BUSY=1
+      ' Release both sprite buffers once, even if several cells were busy.
+      HideSprite 0
+      @HideAllParticles
+      @PublishFrame
+      @PublishFrame
+      MARKER_MODE=MARKER_REFRESH
+      @WritePickupMarkers
+      ShowSprite 0
+      PARTICLE_INDEX=1
+      DO
+        IF SPLIFE(PARTICLE_INDEX)>0 THEN ShowSprite PARTICLE_INDEX
+        INC PARTICLE_INDEX
+      LOOP UNTIL PARTICLE_INDEX=9
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC HideAllParticles
+  PARTICLE_INDEX=1
+  DO
+    HideSprite PARTICLE_INDEX
+    INC PARTICLE_INDEX
+  LOOP UNTIL PARTICLE_INDEX=9
+ENDPROC
+
+PROC DrawPadName
+  NAME_INDEX=PAD_NAME_OFFSET(PAD_ID)
+  NAME_COUNT=6
+  DO
+    HUD_X=PAD_TEXT_X
+    HUD_VALUE=PAD_NAMES(NAME_INDEX)
+    @PutStatusChar
+    INC PAD_TEXT_X
+    INC NAME_INDEX
+    DEC NAME_COUNT
+  LOOP UNTIL NAME_COUNT=0
+ENDPROC
+
+PROC PutStatusChar
+  HudChar HUD_X,2,HUD_VALUE
+ENDPROC
+
+PROC DrawStatus
+  STATUS_OFFSET=STATUS_OFFSETS(STATUS_ID)
+  HUD_X=2
+  DO
+    HUD_VALUE=STATUS_TEXT(STATUS_OFFSET)
+    IF HUD_VALUE=255
+      HUD_VALUE=0
+    ELSE
+      INC STATUS_OFFSET
+    ENDIF
+    @PutStatusChar
+    INC HUD_X
+  LOOP UNTIL HUD_X=27
+ENDPROC
+
+PROC DrawMission
+  COUNT_X=2
+  IF JOB_STAGE=SEEKING
+    ' CARGO/PASSENGER (1/2) match the two pickup status IDs.
+    STATUS_ID=JOB_KIND
+    COUNT_X=9
+    PAD_ID=PICKUP_PAD
+    PAD_TEXT_X=21
+  ELSE
+    ' Haul status IDs are CARGO/PASSENGER plus two.
+    STATUS_ID=JOB_KIND
+    STATUS_ID=STATUS_ID+2
+    PAD_ID=TARGET_PAD
+    PAD_TEXT_X=14
+  ENDIF
+  @DrawStatus
+  NUMBER_X=COUNT_X
+  NUMBER_VALUE=JOB_COUNT
+  NUMBER_WIDTH=1
+  @PutStatusNumber
+  IF JOB_COUNT=1
+    HUD_X=COUNT_X
+    HUD_X=HUD_X+7
+    HUD_VALUE=0
+    @PutStatusChar
+  ENDIF
+  @DrawPadName
+  IF JOB_STAGE=HAULING THEN @DrawLiveTip
+ENDPROC
+
+PROC OnLanding
+  @FindPad
+  SHOP_READY=0
+  IF CURRENT_PAD<>NO_PAD
+    IF JOB_STAGE=SEEKING
+      IF CURRENT_PAD=PICKUP_PAD
+        @CollectPickupMarker
+        FX_ID=1
+        FX_HOLD=12
+        JOB_STAGE=HAULING
+        TIP=JOB_TIPS(JOB_KIND)
+        TIP_CLOCK=0
+        @DrawMission
+      ENDIF
+    ELSE
+      IF JOB_STAGE=HAULING AND CURRENT_PAD=TARGET_PAD
+        ' Check impact speed BEFORE FlyShip neutralizes velocity.
+        AX=VX
+        AX=AX-62
+        AY=VY
+        AY=AY-64
+        IF AX<=4 AND AY<=2 THEN TIP=TIP+SMOOTH_BONUS
+        ' Only the per-item tip is multiplied. Fare gets a single large-job bonus.
+        @TotalTip
+        TIP=LIVE_TIP
+        JOB_STAGE=PAYING
+        PAY_WAIT=RECEIPT_TICKS
+        PAY_CLOCK=0
+        IF RUNS<65535 THEN INC RUNS
+        POINTS=DELIVERY_POINTS
+        @AddScore
+        @DrawReceipt
+      ENDIF
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC DrawReceipt
+  STATUS_ID=MSG_RECEIPT
+  @DrawStatus
+  IF JOB_COUNT>1 THEN HudText 20,2,"LARGE"
+  @DrawFareNumber
+  @DrawTipNumber
+ENDPROC
+
+PROC UpdateMission
+  IF JOB_STAGE=HAULING
+    IF STATE=FLYING
+      IF TIP>0
+        INC TIP_CLOCK
+        IF TIP_CLOCK>=TIP_RATE
+          TIP_CLOCK=0
+          DEC TIP
+          IF SHOP_OPEN=0 THEN @DrawLiveTip
+        ENDIF
+      ENDIF
+    ENDIF
+  ENDIF
+  IF JOB_STAGE=PAYING THEN @PayTick
+ENDPROC
+
+PROC PayTick
+  ' Keep the ship parked until the visible payout has finished.
+  IF PAY_WAIT>0
+    DEC PAY_WAIT
+  ELSE
+    INC PAY_CLOCK
+    IF PAY_CLOCK>=PAY_RATE
+      PAY_CLOCK=0
+      IF FARE>0
+        DEC FARE
+        @DrawFareNumber
+      ELSE
+        IF TIP>0
+          DEC TIP
+          @DrawTipNumber
+        ENDIF
+      ENDIF
+      IF CASH<CASH_LIMIT THEN INC CASH
+      IF FARE=0 AND TIP=0
+        @NewJob
+        @DrawMission
+      ENDIF
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC FinalScore
+  ' Count a delivery only at drop-off. Apply the end bonus just once.
+  ' Reuse the menu's WORD scratch counter. No general multiply routine needed.
+  BASE_SCORE=SCORE
+  MENU_SCORE=RUNS
+  IF CASH>0
+    POINTS=CASH
+    WHILE MENU_SCORE<>0
+      @AddScore
+      IF SCORE=65535 THEN EXIT
+      DEC MENU_SCORE
+    WEND
+  ENDIF
+  CASH_BONUS=SCORE-BASE_SCORE
+ENDPROC
+
+PROC AddScore
+  OLD_SCORE=SCORE
+  SCORE=SCORE+POINTS
+  IF SCORE<OLD_SCORE THEN SCORE=65535
+ENDPROC
+
+' ----- Services and purchasing -----
+' Land on any painted pad. DOWN opens/closes shop.
+' LEFT/RIGHT selects an item; UP buys. Release stick between actions.
+' Earth ticket is sold at the home (BLUE) pad only.
+PROC CheckShop
+  IF STATE<>LANDED OR JOB_STAGE=PAYING OR CURRENT_PAD=NO_PAD THEN RETURN
+  IF JOY=15
+    SHOP_READY=1
+    RETURN
+  ENDIF
+  IF SHOP_READY=0 THEN RETURN
+  SHOP_READY=0
+  IF SHOP_OPEN=0
+    IF JOY=13
+      SHOP_OPEN=1
+      SHOP_ITEM=BUY_FUEL
+      LAUNCH_READY=0
+      @DrawShop
+    ENDIF
+    RETURN
+  ENDIF
+  IF JOY=7 OR JOY=11
+    IF JOY=7 THEN DEC SHOP_ITEM
+    IF JOY=11 THEN INC SHOP_ITEM
+    IF SHOP_ITEM=255 THEN SHOP_ITEM=3
+    IF SHOP_ITEM=4 THEN SHOP_ITEM=0
+    @DrawShop
+    RETURN
+  ENDIF
+  IF JOY=14 THEN @Purchase
+  IF JOY=13
+    SHOP_OPEN=0
+    LAUNCH_READY=0
+    @DrawMission
+  ENDIF
+ENDPROC
+
+PROC DrawShop
+  STATUS_ID=SHOP_ITEM
+  STATUS_ID=STATUS_ID+MSG_SHOP_FUEL
+  @DrawStatus
+  NUMBER_X=13
+  NUMBER_VALUE=SHOP_PRICE(SHOP_ITEM)
+  NUMBER_WIDTH=3
+  @PutStatusNumber
+ENDPROC
+
+PROC Purchase
+  PRICE=SHOP_PRICE(SHOP_ITEM)
+  STATUS_ID=MSG_AT_MAXIMUM
+  IF (SHOP_ITEM=BUY_FUEL AND FUEL=100) OR (SHOP_ITEM=BUY_OXYGEN AND OXYGEN=100) OR (SHOP_ITEM=BUY_SHIP AND SHIPS=MAX_SHIPS)
+    @DrawStatus
+    RETURN
+  ENDIF
+  IF SHOP_ITEM=BUY_TICKET AND CURRENT_PAD<>HOME_PAD
+    STATUS_ID=MSG_BLUE_ONLY
+    @DrawStatus
+    RETURN
+  ENDIF
+  IF CASH<PRICE
+    STATUS_ID=MSG_NOT_ENOUGH
+    IF SHOP_ITEM=BUY_FUEL AND FUEL=0
+      FUEL=RESERVE_FUEL
+      STATUS_ID=MSG_EMERGENCY_FUEL
+    ENDIF
+    @DrawStatus
+    RETURN
+  ENDIF
+  CASH=CASH-PRICE
+  FX_ID=3
+  FX_HOLD=9
+  POINTS=PRICE
+  @AddScore
+  IF SHOP_ITEM=BUY_FUEL
+    FUEL=FUEL+RESUPPLY_AMOUNT
+    IF FUEL>100 THEN FUEL=100
+  ENDIF
+  IF SHOP_ITEM=BUY_OXYGEN
+    OXYGEN=OXYGEN+RESUPPLY_AMOUNT
+    IF OXYGEN>100 THEN OXYGEN=100
+  ENDIF
+  IF SHOP_ITEM=BUY_SHIP
+    INC SHIPS
+    @DrawShips
+  ENDIF
+  IF SHOP_ITEM=BUY_TICKET
+    @UpdateHUD
+    END_REASON=2
+    @EndGame
+    RETURN
+  ENDIF
+  STATUS_ID=MSG_PURCHASED
+  @DrawStatus
+ENDPROC
+
+PROC SeedHighScores
+  ' Seed once at program startup; NewGame never calls this routine.
+  ' Rank bands do not overlap: each baseline gets a random 0..31 bonus.
+  HS_I=0
+  HS_TO=0
+  DO
+    HS_K=RAND(32)
+    HI_SCORE(HS_I)=HI_SCORE(HS_I)+HS_K
+    HS_FROM=HI_SEED_OFFSETS(HS_I)
+    HS_K=RAND(2)
+    IF HS_K=1 THEN HS_FROM=HS_FROM+4
+    HS_K=0
+    DO
+      HS_CHAR=HI_SEED_NAMES(HS_FROM)
+      HI_NAME(HS_TO)=HS_CHAR
+      INC HS_TO
+      INC HS_FROM
+      INC HS_K
+    LOOP UNTIL HS_K=4
+    HS_TO=HS_TO+12
+    INC HS_I
+  LOOP UNTIL HS_I=8
+  HI_COUNT=HI_MAX
+ENDPROC
+
+PROC RecordHighScore
+  ' Zero-point runs do not fill the table. Equal scores follow earlier ones.
+  IF SCORE>0
+    HS_POS=HI_COUNT
+    HS_I=0
+    WHILE HS_I<HI_COUNT
+      IF SCORE>HI_SCORE(HS_I)
+        HS_POS=HS_I
+        EXIT
+      ENDIF
+      INC HS_I
+    WEND
+    IF HS_POS<HI_MAX
+      IF HI_COUNT<HI_MAX THEN INC HI_COUNT
+      HS_I=HI_COUNT
+      DEC HS_I
+      HS_FREE=HI_ORDER(HS_I)
+      ' Shift score/rank references; recycle only the lowest name slot.
+      IF HS_I>HS_POS
+        DO
+          HS_PREV=HS_I
+          DEC HS_PREV
+          HI_SCORE(HS_I)=HI_SCORE(HS_PREV)
+          HI_ORDER(HS_I)=HI_ORDER(HS_PREV)
+          DEC HS_I
+        LOOP UNTIL HS_I<=HS_POS
+      ENDIF
+      HI_SCORE(HS_POS)=SCORE
+      HI_ORDER(HS_POS)=HS_FREE
+      HS_TO=HS_FREE
+      HS_TO=HS_TO+16
+      DO
+        DEC HS_TO
+        HI_NAME(HS_TO)=0
+      LOOP UNTIL HS_TO=HS_FREE
+      @EnterHighScoreName
+    ENDIF
+  ENDIF
+ENDPROC
+
+PROC EnterHighScoreName
+  ' Existing row-two HUD name field; ENTER confirms, BACKSPACE erases.
+  STATUS_ID=MSG_HIGH_NAME
+  @DrawStatus
+  @PublishFrame
+  HS_LEN=0
+  HS_X=12
+  DO
+    HS_SCAN=WaitKey() & 63
+    IF HS_SCAN=HS_ENTER THEN EXIT
+    IF HS_SCAN=HS_BACKSPACE
+      IF HS_LEN>0
+        DEC HS_LEN
+        DEC HS_TO
+        DEC HS_X
+        HS_CHAR=0
+        @StoreScoreNameChar
+      ENDIF
+    ELSE
+      HS_CHAR=HS_KEYMAP(HS_SCAN)
+      IF HS_CHAR<>0 AND HS_LEN<HI_NAME_MAX
+        HS_CHAR=HS_CHAR-32
+        @StoreScoreNameChar
+        INC HS_LEN
+        INC HS_TO
+        INC HS_X
+      ENDIF
+    ENDIF
+  LOOP
+  IF HS_LEN=0
+    HI_NAME(HS_TO)=33
+    INC HS_TO
+    HI_NAME(HS_TO)=46
+    INC HS_TO
+    HI_NAME(HS_TO)=47
+    INC HS_TO
+    HI_NAME(HS_TO)=46
+  ENDIF
+ENDPROC
+
+PROC StoreScoreNameChar
+  HI_NAME(HS_TO)=HS_CHAR
+  HUD_X=HS_X
+  HUD_VALUE=HS_CHAR
+  @PutStatusChar
+  @PublishFrame
+ENDPROC
+
+PROC BurstSpark
+  PARTICLE_BASE=RAND(32)
+  P_X=X+PARTICLE_CENTER_X+(RAND(2))
+  P_Y=Y
+  P_Y=P_Y+PARTICLE_CENTER_Y
+  IF RAND(2)=1 THEN INC P_Y
+  AX=RAND(8)
+  P_LIFE=BURST_LIVES(AX)
+  @LaunchParticle
+ENDPROC
+
+PROC LaunchParticle
+  SPDX(PARTICLE_INDEX)=PXSTEP(PARTICLE_BASE)
+  SPDY(PARTICLE_INDEX)=PYSTEP(PARTICLE_BASE)
+  SPX(PARTICLE_INDEX)=P_X
+  SPY(PARTICLE_INDEX)=P_Y
+  SPLIFE(PARTICLE_INDEX)=P_LIFE
+  Sprite PARTICLE_INDEX,1,P_X,P_Y,0
+ENDPROC
+PROC DrawShipPosition
+  ' SHUTTLE 6.05.14 RAW_SHIFT workaround: avoid the aligned 8x8 reader.
+  ' Only the displayed X changes, at simultaneous 8px X/Y alignment.
+  ' The physics, collision samples, pad anchoring and exhaust are unmodified.
+  DRAW_X=X
+  IF ((X | Y) & 7)=0 THEN INC DRAW_X
+  MoveSprite 0,DRAW_X,Y
+ENDPROC
+PROC UpdateSFX
+  ' Channel 4 is exclusively reserved by the three-voice music build.
+  IF FX_HOLD>0
+    DEC FX_HOLD
+    @EmitSFX
+    RETURN
+  ENDIF
+  IF STATE=FLYING AND FIRE=0 AND FUEL>0
+    FX_ID=0
+    @EmitSFX
+  ELSE
+    @SilenceSFX
+  ENDIF
+ENDPROC
+
+PROC SilenceSFX
+  POKE 53767,0
+ENDPROC
+
+PROC EmitSFX
+  POKE 53766,FX_FREQ(FX_ID)
+  POKE 53767,FX_CTRL(FX_ID)
+ENDPROC
+
+PROC ApplyMusic
+  IF MUSIC_ON=1
+    StartMusic
+  ELSE
+    StopMusic
+  ENDIF
+ENDPROC
+
+PROC TitleMenu
+  @DrawMenu
+  IF END_REASON=2
+    FX_ID=3
+    FX_HOLD=9
+  ENDIF
+  MENU_READY=0
+  MUSIC_LOCK=0
+  POKE MENU_CH,MENU_KEY_NONE
+  DO
+    MENU_BUTTONS=PEEK(MENU_CONSOL) & 5
+    FIRE=STRIG(0)
+    IF MENU_BUTTONS=5 AND FIRE=1 THEN MENU_READY=1
+    IF MENU_READY=1 AND MENU_BUTTONS<>5
+      IF MENU_BUTTONS<>1 THEN EXIT
+      IF TITLE_VIEW=0
+        TITLE_VIEW=1
+      ELSE
+        TITLE_VIEW=0
+      ENDIF
+      MENU_READY=0
+      @DrawMenu
+    ENDIF
+    IF MENU_READY=1 AND FIRE=0 THEN EXIT
+    MENU_KEY=PEEK(MENU_CH)
+    IF MENU_KEY=MENU_KEY_TOGGLE
+      POKE MENU_CH,MENU_KEY_NONE
+      IF MUSIC_LOCK=0
+        MUSIC_LOCK=1
+        IF MUSIC_ON=0
+          MUSIC_ON=1
+        ELSE
+          MUSIC_ON=0
+        ENDIF
+        @ChangeMusic
+      ENDIF
+    ENDIF
+    ' SKSTAT bit 2 is high when no key is held. Ignore OS auto-repeat.
+    IF (PEEK(MENU_SKSTAT) & 4)<>0 THEN MUSIC_LOCK=0
+    @UpdateSFX
+    PAUSE
+  LOOP
+  DO
+    FIRE=STRIG(0)
+    PAUSE
+  LOOP UNTIL FIRE=1
+  @SilenceSFX
+  FX_HOLD=0
+  POKE MENU_CH,MENU_KEY_NONE
+  END_REASON=0
+  TITLE_VIEW=0
+ENDPROC
+
+PROC ChangeMusic
+  POKE MENU_CH,MENU_KEY_NONE
+  @ApplyMusic
+  @DrawMusicState
+ENDPROC
+
+PROC DrawMenu
+  ' Plain GR.0, no split renderer, using the first linked font bank.
+  GRAPHICS 0
+  HideCursor
+  LoadFonts
+  POKE 709,14
+  POKE 710,0
+  POKE 712,0
+  MapScreenAddress
+  MENU_BASE=SB_RESULT
+  MENU_IDX=0
+  IF TITLE_VIEW=1 THEN MENU_IDX=MENU_SCORES_OFFSET
+  @DrawMenuStream
+  MENU_IDX=MENU_CONTROLS_OFFSET
+  IF TITLE_VIEW=1 THEN DEC MENU_IDX
+  @DrawMenuStream
+  IF TITLE_VIEW=1 THEN @DrawHighScores
+  @DrawMusicState
+ENDPROC
+
+PROC DrawMenuStream
+  MENU_PTR=MENU_BASE
+  DO
+    MENU_GLYPH=MENU_DATA(MENU_IDX)
+    INC MENU_IDX
+    IF MENU_GLYPH=0 THEN EXIT
+    IF MENU_GLYPH>=128
+      MENU_GLYPH=MENU_GLYPH & 127
+      MENU_PTR=MENU_PTR+MENU_GLYPH
+    ELSE
+      @MenuPut
+    ENDIF
+  LOOP
+ENDPROC
+
+PROC MenuPut
+  POKE MENU_PTR,MENU_GLYPH
+  INC MENU_PTR
+ENDPROC
+
+PROC DrawMusicState
+  ' Centered 1 TOGGLE MUSIC: ON/OFF. Title row 22, scores row 23.
+  MENU_PTR=MENU_BASE
+  MENU_PTR=MENU_PTR+906
+  IF TITLE_VIEW=1 THEN MENU_PTR=MENU_PTR+40
+  MENU_GLYPH=47
+  @MenuPut
+  MENU_GLYPH=MUSIC_MID(MUSIC_ON)
+  @MenuPut
+  MENU_GLYPH=MUSIC_LAST(MUSIC_ON)
+  @MenuPut
+ENDPROC
+
+PROC DrawHighScores
+  ' Draw rank, up to 15 typed characters, and five-digit WORD score.
+  IF END_REASON>0
+    MENU_IDX=END_REASON
+    DEC MENU_IDX
+    MENU_IDX=MENU_END_OFFSETS(MENU_IDX)
+    @DrawMenuStream
+  ENDIF
+  MENU_ROW=0
+  MENU_PTR=MENU_BASE
+  MENU_PTR=MENU_PTR+205
+  DO
+    MENU_GLYPH=MENU_ROW
+    MENU_GLYPH=MENU_GLYPH+17
+    @MenuPut
+    MENU_PTR=MENU_PTR+5
+    HS_TO=HI_ORDER(MENU_ROW)
+    HS_K=0
+    DO
+      MENU_GLYPH=HI_NAME(HS_TO)
+      @MenuPut
+      INC HS_TO
+      INC HS_K
+    LOOP UNTIL HS_K=HI_NAME_MAX
+    MENU_PTR=MENU_PTR+3
+    MENU_SCORE=HI_SCORE(MENU_ROW)
+    @DrawMenuNumber
+    MENU_PTR=MENU_PTR+11
+    INC MENU_ROW
+  LOOP UNTIL MENU_ROW=8
+  IF END_REASON>0 THEN @DrawEndSummary
+ENDPROC
+
+PROC DrawMenuNumber
+  MENU_DIGIT=0
+  DO
+    MENU_PLACE=MENU_POW10(MENU_DIGIT)
+    MENU_GLYPH=16
+    WHILE MENU_SCORE>=MENU_PLACE
+      MENU_SCORE=MENU_SCORE-MENU_PLACE
+      INC MENU_GLYPH
+    WEND
+    @MenuPut
+    INC MENU_DIGIT
+  LOOP UNTIL MENU_DIGIT=5
+ENDPROC
+
+PROC DrawEndSummary
+  MENU_IDX=MENU_SUMMARY_OFFSET
+  @DrawMenuStream
+  MENU_PTR=MENU_BASE
+  MENU_PTR=MENU_PTR+568
+  MENU_SCORE=RUNS
+  @DrawMenuNumber
+  MENU_PTR=MENU_PTR+8
+  MENU_SCORE=CASH
+  @DrawMenuNumber
+  MENU_PTR=MENU_PTR+22
+  MENU_SCORE=BASE_SCORE
+  @DrawMenuNumber
+  MENU_PTR=MENU_PTR+8
+  MENU_SCORE=CASH_BONUS
+  @DrawMenuNumber
+  MENU_PTR=MENU_PTR+29
+  MENU_SCORE=SCORE
+  @DrawMenuNumber
+ENDPROC
+
+
+
+
+' <<< BYTELOOM USER GAME END <<<
+
+
